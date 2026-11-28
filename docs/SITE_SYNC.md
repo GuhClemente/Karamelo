@@ -3019,11 +3019,17 @@ Para quem grava vídeos, faz lives ou edita direto no próprio aparelho, o repos
    ```json
    {
      "os_version": "0.986",
-     "os_release_date": "2026-11-26",
+     "os_release_date": "2026-11-28",
      "os_iso_name": "karamelo-os-0.986-x86_64.iso",
      "os_iso_url": "https://karamelo-emu.com/downloads/os/karamelo-os-0.986-x86_64.iso",
-     "os_iso_size": 2456846336,
-     "os_iso_sha256": "4527B9E18ACF03A71A1C72F3E61268A7E85163BE271007397C0C757647CE5686"
+     "os_iso_size": 2473623552,
+     "os_iso_sha256": "E9C0D68A04B76E8E841A4492D5B1B6D8919C106C72149205D9C298173197A81E",
+     "os_stream_version": "0.986",
+     "os_stream_release_date": "2026-11-28",
+     "os_stream_iso_name": "karamelo-os-stream-0.986-x86_64.iso",
+     "os_stream_iso_url": "https://karamelo-emu.com/downloads/os/karamelo-os-stream-0.986-x86_64.iso",
+     "os_stream_iso_size": 3246342144,
+     "os_stream_iso_sha256": "8BF0DC6AAF5F4E02D696EDCF3507A7BE0273564994E78E049E589B21F3E28B01"
    }
    ```
    *(Atenção: usar sempre o tamanho e o SHA-256 reais gerados em `Karamelo Linux/dist/SHA256SUMS.txt` após cada build — nunca inventar hash.)*

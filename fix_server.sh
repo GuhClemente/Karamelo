@@ -46,11 +46,13 @@ ATUAL=""
 ATUAL_LINUX=""
 ATUAL_MACOS=""
 ATUAL_OS=""
+ATUAL_STREAM=""
 if [ -f "$SRC/version.json" ]; then
     ATUAL=$(grep -o '"zip_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
     ATUAL_LINUX=$(grep -o '"linux_tar_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
     ATUAL_MACOS=$(grep -o '"macos_tar_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
     ATUAL_OS=$(grep -o '"os_iso_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
+    ATUAL_STREAM=$(grep -o '"os_stream_iso_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
 fi
 
 # Trava de seguranca no servidor: remover imediatamente qualquer ISO interna (*full*) caso apareca
@@ -120,6 +122,7 @@ if [ -n "$ATUAL_OS" ] && [ -f "$SRC/os/$ATUAL_OS" ]; then
         [ -f "$iso" ] || continue
         base=$(basename "$iso")
         [ "$base" = "$ATUAL_OS" ] && continue
+        [ -n "$ATUAL_STREAM" ] && [ "$base" = "$ATUAL_STREAM" ] && continue
         tam=$(du -h "$iso" | cut -f1)
         if rm -f "$iso"; then
             echo "  apagada ISO antiga: os/$base ($tam)"
@@ -218,6 +221,12 @@ if [ -n "$ATUAL_OS" ] && [ -f "$SRC/os/$ATUAL_OS" ]; then
     code_os=${hdr_os##*HTTP_CODE:}
     printf '  %-4s os/%s\n' "$code_os" "$ATUAL_OS"
     [ "$code_os" = "200" ] || fail=1
+fi
+if [ -n "$ATUAL_STREAM" ] && [ -f "$SRC/os/$ATUAL_STREAM" ]; then
+    hdr_st=$(curl -sI -o /dev/null -w 'HTTP_CODE:%{http_code}' --max-time 20 "https://$DOMAIN/downloads/os/$ATUAL_STREAM")
+    code_st=${hdr_st##*HTTP_CODE:}
+    printf '  %-4s os/%s\n' "$code_st" "$ATUAL_STREAM"
+    [ "$code_st" = "200" ] || fail=1
 fi
 
 echo ""
