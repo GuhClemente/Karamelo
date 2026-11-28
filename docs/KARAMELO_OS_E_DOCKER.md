@@ -256,8 +256,13 @@ sudo mkarchiso -v -w /tmp/archiso-work -o dist/ packaging/os/archiso/
 
 ---
 
-## 7. Status e Próximos Passos
-- [x] Binário Linux x86_64 nativo compilável e testado via `compile_linux.sh`.
-- [x] Web Admin LAN com pareamento por PIN e visualizador de troféus.
-- [x] Receita e repositório `Karamelo Linux` criados com perfil completo Archiso (Gamescope, PipeWire, Samba, auto-resize, 43 cores).
-- [ ] Criação dos arquivos de configuração em `packaging/docker/`.
+## 7. Status e Arquitetura Homologada (v0.986 — 26/11/2026)
+- [x] Binário Linux x86_64 nativo compilado e validado (`Karamelo v0.986`).
+- [x] Repositório oficial `Karamelo Linux` em produção com geração automatizada via Docker (`build_docker.bat` / `build_iso.sh`).
+- [x] **Loading CRT Arcade Animado a 50 FPS**: GRUB Full HD 1080p sem bloco preto central + tema Plymouth customizado (`karamelo.script`) com spinner de fósforo, barra segmentada dourada, progresso real por etapa e tela de desligamento dedicada.
+- [x] **Hardening de Segurança Integrado**: zero Java/PHP, firewall `nftables` bloqueando conexões externas (Samba/Web Studio/Syncthing/Sunshine restritos à LAN privada), Samba com SMB2+, permissões `udev` `0660` (`input`/`uaccess`), `sysctl` de kernel, contas travadas e SSH desabilitado.
+- [x] **Edição Separada para Criadores (`Stream Edition`)**: `packages.stream.x86_64` + `build_docker_stream.bat`, mantendo **os mesmos WMs** (`Gamescope`/`Openbox` + `XFCE4 xfwm4`) e incluindo OBS Studio (`v4l2loopback`), Shotcut, Tenacity, EasyEffects, Helvum, Discord, Moonlight Qt, Sunshine, GIMP, Flameshot, HandBrake, `yt-dlp`, Rclone, Syncthing e Flatpak persistente em `/storage`.
+- [x] **Detecção Inteligente de Vídeo**: Valve Gamescope (Wayland + FSR) para GPUs AMD/Intel e notebooks híbridos Optimus, X11 nativo automático para monitores ligados direto em GPU NVIDIA dedicada e entrada de boot `"Karamelo OS (X11 / GPU Legada)"` para máquinas antigas, além de suporte completo ao **Ventoy** (`loopback.cfg`).
+- [x] **Persistência USB `exFAT` Completa**: criação automática da partição `STORAGE` no 1º boot (visível no Windows), persistindo ROMs, BIOS, saves, redes Wi-Fi (`NetworkManager`), controles Bluetooth (`BlueZ`), wallpapers, perfil do Firefox/WhatsApp Web e atualizações OTA do Karamelo.
+- [x] **Modo Área de Trabalho (`XFCE4 Karamelo Dark`)** com teclado brasileiro `br-abnt2` nativo e **Instalador Dedicado para SSD/HD Interno** (`GPT + systemd-boot + EXT4`).
+- [x] Especificação da seção exclusiva `/karamelo-os` documentada em `docs/SITE_SYNC.md` (Seção 76) e `Karamelo Site/docs/KARAMELO_OS_SECAO_SITE.md`.

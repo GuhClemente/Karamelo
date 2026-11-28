@@ -2923,3 +2923,115 @@ Pacote abrangente de auditoria, segurança, estabilidade e paridade multiplatafo
 - **Menu, Controles e Paridade Multiplataforma**: carregamento correto de bindings desatribuídos (`0`) no `karamelo.cfg`, reset completo de configurações, correções de navegação em `MenuGoBack` e `Upscale Horiz`, atalho `F11` (Tela Cheia) no Windows, frame pacer sem V-Sync no Linux/macOS e correções no shim POSIX (`compat_win32.h`).
 
 ---
+
+## 76. Seção Exclusiva e Página `/karamelo-os` — Karamelo OS (Console Appliance Edition)
+
+Briefing oficial para criar no `karamelo-emu.com`:
+1. **Um bloco de destaque (vitrine) na página inicial (`/`)** logo abaixo ou integrado à área de Downloads / Plataformas, apresentando o **Karamelo OS** com CTA para download da ISO oficial e botão **"Conhecer o Karamelo OS →"** levando para `/karamelo-os`.
+2. **Uma página exclusiva `/karamelo-os`** (`app/karamelo-os/page.js` + `karamelo-os-client.js`), bilíngue (**PT / EN**), listada no `SubHeader` (`app/sub-header.js`) e no `sitemap.xml` (`app/sitemap.js`).
+
+Tudo abaixo reflete o código real do repositório `Karamelo Linux` na versão **0.986** (26/11/2026). **Não invente recursos que não estejam listados aqui.**
+
+### 76.1 Regra Crítica de Conformidade Legal (O que publicar e travas de deploy)
+
+- **Edições Públicas Permitidas (100% Limpas — Zero ROMs / Zero BIOS)**:
+  1. **Edição Oficial Console (Já publicada em `/downloads/os/`)**: `karamelo-os-<versão>-x86_64.iso` (~2,29 GiB / ~2,46 GB).
+  2. **Edição Creator / Stream (Opcional, quando `os_stream_iso_url` estiver presente no `version.json`)**: `karamelo-os-stream-<versão>-x86_64.iso` — igualmente **100% limpa e legal** (zero ROMs comerciais e zero BIOS proprietárias). **Regra de UI**: só exibir botão de download da edição Stream no site quando o campo `os_stream_iso_url` existir no `version.json` ao vivo (ou exibir como card informativo *"Edição Stream — em breve / opcional via código-fonte"* enquanto não publicada).
+- **Trava de Segurança no Deploy/Upload**: a ISO oficial é publicada pelo `Karamelo Linux/deploy_os.bat` no subdiretório dedicado `/data/downloads/os/` do servidor (`https://karamelo-emu.com/downloads/os/karamelo-os-<versão>-x86_64.iso`), que aceita **somente** o padrão `karamelo-os-<versão>-x86_64.iso` e bloqueia qualquer arquivo com `full` no nome ou tamanho acima de `4 GB`. Nunca mencione ou sugira downloads com jogos ou BIOS incluídos.
+- **Mantenha as contagens oficiais do `include/app_info.h`**: publique **"37 sistemas"** e **"42 motores de emulação"** (mais os ports de PC da versão vigente: **66 ports nativos no Linux**). Não escreva "38 sistemas" no texto de marketing do site: a partição `STORAGE` cria 38 subpastas em `roms/` apenas porque `Genesis` e `MegaCD` ficam em pastas separadas para organização de arquivos, mas no menu do Karamelo continuam sendo os 37 sistemas oficiais.
+
+### 76.2 Posicionamento — O que dizer em uma frase
+
+- **PT**: *"Transforme qualquer PC antigo, notebook ou Mini-PC em um console retrô de sala: dê boot pelo pendrive ou instale no SSD e jogue na TV só com o controle, sem precisar configurar sistema operacional."*
+- **EN**: *"Turn any spare PC, laptop, or Mini-PC into a living-room retro console: boot from a USB drive or install to an internal SSD and play on your TV with just a gamepad—zero OS setup required."*
+
+### 76.3 Os 8 Pilares Reais do Karamelo OS (Material para Cards e Seções)
+
+1. **Boot de Console com Loading CRT Arcade a 50 FPS (Zero Texto de Linux)**
+   - Menu de inicialização gráfico Full HD (`1920x1080`) com estética de monitor CRT âmbar/dourado, seguido por tela de carregamento animada a 50 FPS no Plymouth com spinner de fósforo, barra arcade segmentada e mensagens reais de etapa em português (*"Preparando partição de jogos e saves..."*, *"Restaurando Wi-Fi e controles Bluetooth..."*, *"Ativando áudio PipeWire e motor gráfico..."*) até a entrega direta da tela ao Karamelo — sem piscar tela preta e sem letras miúdas de terminal na TV da sala. Ao desligar pelo controle, exibe *"Salvando dados e desligando console..."*.
+
+2. **Valve Gamescope + Detecção Inteligente de GPU (AMD, Intel, NVIDIA e Notebooks Híbridos)**
+   - Em GPUs AMD, Intel e notebooks híbridos Optimus (onde a tela interna está ligada ao vídeo integrado Intel/AMD), roda direto sob o micro-compositor **Valve Gamescope** (Wayland DRM/KMS) com upscaling **AMD FSR** e **Integer Scaling** pixel-perfect para TVs 1080p/4K.
+   - Em desktops com monitor plugado diretamente em placa dedicada **NVIDIA GeForce**, seleciona automaticamente o servidor **X11 nativo** em `1920x1080 @ 60 Hz` (evitando TVs 4K travadas em 30 Hz via HDMI antigo).
+   - Para notebooks e PCs muito antigos sem suporte a Vulkan moderno (ex.: Intel HD Graphics 3000/4000), o menu de boot oferece a opção pronta **"Karamelo OS (X11 / GPU Legada)"**, além de cadeia automática de fallback (`Gamescope → Cage Wayland → KMS/DRM → X11`).
+
+3. **Sistema Imutável Anti-Queda de Energia + Hardening de Rede (`nftables`)**
+   - Baseado em **Arch Linux** atualizado (`linux 7.3.6`, microcodes Intel/AMD, `openssl 4.1.0`, `firefox 161`, `samba 4.25`), empacotado em imagem **SquashFS comprimida com Zstandard (`zstd`)** montada em modo somente-leitura. Se acabar a luz ou alguém puxar o console da tomada, o sistema operacional nunca corrompe.
+   - **Superfície Mínima e Segura**: **zero Java, zero PHP e zero servidores de banco/web externos** instalados; senhas de sistema travadas, SSH desabilitado por padrão, firewall **`nftables`** ativo barrando conexões externas (Samba e Web Studio aceitam apenas rede local privada LAN), permissões `udev` restritas ao grupo `input`/`uaccess` e parâmetros `sysctl` de proteção de kernel.
+
+4. **Pendrive Plug-and-Play com Partição `STORAGE` Visível no Windows (`exFAT`)**
+   - Gravou a ISO de ~2,45 GB num pendrive de 16 GB, 32 GB, 64 GB ou maior? No **primeiro boot**, o Karamelo OS detecta automaticamente o espaço livre do pendrive (a partir de 2 GiB), cria e formata sozinho uma partição **`STORAGE` em exFAT** com todas as pastas de `roms/`, `bios/`, `saves/`, `screenshots/`, `ports/` e `wallpapers/`.
+   - **Funciona direto no Windows**: basta tirar o pendrive do console e espetar em qualquer PC Windows — a unidade `STORAGE` abre na hora no Explorer para copiar jogos e ler logs, sem precisar de programas extras para ler partições Linux.
+
+5. **Persistência Total entre Reinicializações (Mesmo Rodando pelo Pendrive)**
+   - Nada se perde ao desligar o console:
+     - **Redes Wi-Fi** conectadas são salvas automaticamente pelo NetworkManager em `/storage/system/network/`.
+     - **Controles Bluetooth pareados** ficam guardados em `/storage/system/bluetooth/` e reconectam sozinhos nos próximos boots.
+     - **Saves, Save States, Configurações (`karamelo.ini`) e Wallpapers customizados** vivem na partição `STORAGE`.
+     - **Atualizações OTA persistem no pendrive**: quando o jogador atualiza o Karamelo pelo próprio menu do console, a versão mais nova fica salva em `/storage/app/Karamelo` e sobrevive aos reboots (e se um dia o usuário regravar o pendrive com uma ISO ainda mais nova, o sistema compara as versões e descarta a cópia antiga automaticamente).
+
+6. **3 Jeitos de Colocar Jogos sem Sair do Sofá (ou pelo PC)**
+   - **Pelo Celular ou Navegador (Web Studio LAN)**: o endereço `http://<IP>:8080` e o PIN aparecem no rodapé do Karamelo; basta arrastar e soltar ROMs e BIOS pelo navegador, ver troféus do RetroAchievements ou usar o controle virtual touch.
+   - **Pela Rede Local (Samba / SMB)**: o console aparece na rede doméstica como `\\KARAMELO` no Windows Explorer e `smb://karamelo.local` no macOS Finder com as pastas `roms`, `bios` e `saves` prontas.
+   - **Direto pelo Pendrive no Windows**: copiando para a unidade `STORAGE` (exFAT).
+
+7. **Áudio Inteligente na TV + Pareamento Bluetooth Seguro**
+   - **PipeWire + WirePlumber**: detecta automaticamente via ELD qual saída HDMI/DisplayPort está com TV/monitor conectado e som ativo, desmuta os canais ALSA e nunca força 100% de volume em fones (só eleva para 60% dispositivos que estavam mudos em 0%). Permite alternar saídas de áudio com chime sonoro de confirmação.
+   - **Bluetooth Zero-Click Seguro**: pareia DualSense (PS5), DualShock 4, Xbox Wireless, Switch Pro e 8BitDo filtrando pela classe real do dispositivo no BlueZ (`input-gaming`), impedindo que um teclado Bluetooth vizinho em modo de pareamento ganhe acesso acidental à máquina.
+
+8. **Modo Área de Trabalho Integrado (`XFCE4 Karamelo Dark`) + Instalador para SSD Interno**
+   - Precisa abrir um navegador, baixar algo ou gerenciar arquivos? No menu do Karamelo (`Energia › Área de Trabalho`), o console abre uma sessão **XFCE4 Dark** completa com **Firefox** (com perfil vinculado ao pendrive em `/storage/system/mozilla`, suportando inclusive WhatsApp Web e downloads grandes sem estourar a RAM), gerenciador de arquivos **Thunar**, teclado brasileiro **ABNT2** automático (`Alt + Shift` alterna para US) e atalho na área de trabalho **"Voltar ao Console"**.
+   - Quer transformar o PC definitivamente em console sem depender do pendrive? Escolha **"Instalar Karamelo OS no SSD/HD Interno"** no menu de boot: o assistente formata o disco escolhido em GPT (`EFI` + `KARAMELO_OS` imutável + `KARAMELO_STORAGE` EXT4 ocupando 100% do espaço restante).
+
+### 76.4 Guia Rápido "Em 3 Passos" (Para exibir na Página `/karamelo-os`)
+
+1. **Baixe a ISO Oficial** (`karamelo-os-0.986-x86_64.iso`, ~2,45 GB) e confira o hash SHA-256 opcional. Requer um pendrive de **8 GB ou maior** (recomendado 16 GB+ para sobrar bastante espaço na partição automática `STORAGE`).
+2. **Grave no Pendrive**:
+   - **Rufus (Windows)**: selecione a ISO, clique em Iniciar e escolha **Gravar no modo Imagem DD** (recomendado para que o espaço livre do pendrive vire a partição `STORAGE` no 1º boot).
+   - **BalenaEtcher (Windows / macOS / Linux)**: selecione a ISO, o pendrive e clique em *Flash*.
+   - **Ventoy**: basta copiar o arquivo `.iso` diretamente para dentro do pendrive com Ventoy (suportado via `loopback.cfg`).
+   - **Linux / macOS (`dd`)**: `sudo dd if=karamelo-os-0.986-x86_64.iso of=/dev/sdX bs=4M status=progress oflag=sync`
+3. **Dê Boot pelo Pendrive no PC / Mini-PC e Jogue na TV**: espete o pendrive no **PC, notebook ou Mini-PC** (ligado à TV pelo cabo HDMI — *nunca na porta USB da própria Smart TV*). Ao ligar o computador, abra o menu de boot (`F12`, `F11`, `F8`, `F7` ou `Esc`; desative o *Secure Boot* na BIOS caso esteja bloqueando sistemas Arch Linux), escolha o pendrive e conecte seu controle USB ou Bluetooth.
+
+### 76.5 Hardware Recomendado (Tabela para a Página)
+
+| Perfil de Máquina | Exemplos | O que esperar |
+|---|---|---|
+| **Mini-PCs Compactos de Sala** | Intel N95 / N100 / N200, Core i3-N305 | Silenciosos, baixo consumo, 1080p/4K na TV; 8-bit, 16-bit, Arcade, PS1, N64, Saturn, Dreamcast e PSP a 60 FPS. |
+| **Mini-PCs Ryzen & Portáteis x86** | Ryzen 5 5500U / 5600G / 7840U, Steam Deck, ROG Ally | Todos os 37 sistemas (incluindo PS2, GameCube e 3DS) e os 66 ports nativos de Linux com upscaling FSR. |
+| **PCs e Notebooks Antigos Reaproveitados** | Core i3/i5/i7 (3ª a 9ª geração), notebooks Intel HD / NVIDIA híbridos | Reaproveita aquele notebook com tela trincada ou PC parado ligado via HDMI na TV (use a opção *X11 / GPU Legada* em placas pré-Vulkan). |
+
+### 76.6 Edição Opcional para Criadores: `Karamelo OS — Creator / Stream Edition`
+
+Para quem grava vídeos, faz lives ou edita direto no próprio aparelho, o repositório `Karamelo Linux` traz um perfil separado (`packages.stream.x86_64` + `build_docker_stream.bat`, gerando `karamelo-os-stream-<versão>-x86_64.iso`) que **mantém exatamente os mesmos gerenciadores de janelas** de todas as edições (**Gamescope / Openbox** no Console e **XFCE4 / `xfwm4`** no Desktop) e adiciona um estúdio completo pré-configurado:
+
+- **Captura & Streaming ao Vivo**: **OBS Studio** (com aceleração NVENC/VA-API/QSV + **Câmera Virtual** via `v4l2loopback` e captura PipeWire/`xdg-desktop-portal`), `guvcview` / `v4l-utils` para webcams e placas de captura HDMI USB, além de **Moonlight Qt** e **Sunshine** (host LizardByte) para setups de streaming com 2 PCs pela rede local. Atalho pronto **"Karamelo (Janela p/ OBS)"** abre o emulador em janela direto dentro do XFCE4 para captura imediata no OBS.
+- **Edição de Vídeo & Áudio**: **Shotcut** + `ffmpeg` + **HandBrake** + `yt-dlp` (edição na linha do tempo, cortes, proxies e compressão de VODs) + **Tenacity** (editor de áudio multipista open-source) + **EasyEffects** (supressão de ruído RNNoise, compressor e *noise gate* em tempo real no PipeWire) + **Helvum** (patchbay visual de áudio).
+- **Chat, Thumbnails & Nuvem**: **Discord**, **GIMP**, **Flameshot**, **VLC**, **Rclone** (sincronia com Google Drive, OneDrive, Mega e S3), **Syncthing** (espelhamento automático de gravações e capturas com o PC principal de edição via LAN) e **Flatpak** (`--user` vinculado ao `/storage/system/flatpak`, permitindo instalar aplicativos extras que sobrevivem aos reboots).
+- **Gravações Persistentes no Pendrive/SSD**: `/home/karamelo/Videos` e as pastas de configuração do OBS, Shotcut, Tenacity, EasyEffects, Syncthing, Rclone, Discord, Sunshine e Moonlight ficam vinculadas automaticamente em `/storage` sem estourar os 256 MB de RAM do modo Live.
+
+*Contrato opcional no `version.json` (só ativado quando publicado no servidor):* `os_stream_version`, `os_stream_release_date`, `os_stream_iso_name`, `os_stream_iso_url`, `os_stream_iso_size`, `os_stream_iso_sha256`.
+
+### 76.7 Integração Técnica no Repositório `Karamelo Site` (Next.js)
+
+1. **Manifesto de Release (`app/release-manifest.js` e `version.json`)**:
+   Adicionar os campos opcionais da ISO pública no `FALLBACK_RELEASE` e no `dist/version.json` quando a ISO estiver hospedada no CDN/servidor:
+   ```json
+   {
+     "os_version": "0.986",
+     "os_release_date": "2026-11-26",
+     "os_iso_name": "karamelo-os-0.986-x86_64.iso",
+     "os_iso_url": "https://karamelo-emu.com/downloads/os/karamelo-os-0.986-x86_64.iso",
+     "os_iso_size": 2456846336,
+     "os_iso_sha256": "4527B9E18ACF03A71A1C72F3E61268A7E85163BE271007397C0C757647CE5686"
+   }
+   ```
+   *(Atenção: usar sempre o tamanho e o SHA-256 reais gerados em `Karamelo Linux/dist/SHA256SUMS.txt` após cada build — nunca inventar hash.)*
+2. **Rotas, Navegação e SEO Obrigatório**:
+   - Criar `app/karamelo-os/page.js` com `alternates: { canonical: "/karamelo-os" }`, `robots: { index: true, follow: true }`, OpenGraph `1200x630`, Twitter Card e JSON-LD **`SoftwareApplication`** (`operatingSystem: "x86_64 UEFI / BIOS"`, `applicationCategory: "GameApplication"`).
+   - Adicionar `{ key: "karamelo-os", href: "/karamelo-os", icon: "💿", color: "#f59e0b", label: { pt: "Karamelo OS", en: "Karamelo OS" } }` em `app/sub-header.js`.
+   - Incluir `${baseUrl}/karamelo-os` em `app/sitemap.js` (usando `...at("/karamelo-os")` alimentado pelo histórico real do Git via `scripts/sitemap-lastmod.mjs` — nunca data falsa).
+   - Ativos de imagem da página em formato **`.webp` otimizado** dentro de `public/karamelo-os/` (ex.: captura real do menu/loading CRT âmbar 1080p, diagrama de partições `KARAMELO_OS` + `STORAGE`, Web Studio no celular).
+   - Rodar `npm test` e `npm run build` no `Karamelo Site` ao implementar a rota.
+
+---

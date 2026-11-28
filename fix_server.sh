@@ -45,11 +45,16 @@ echo "=== 2. Removendo pacotes de versoes anteriores ==="
 ATUAL=""
 ATUAL_LINUX=""
 ATUAL_MACOS=""
+ATUAL_OS=""
 if [ -f "$SRC/version.json" ]; then
     ATUAL=$(grep -o '"zip_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
     ATUAL_LINUX=$(grep -o '"linux_tar_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
     ATUAL_MACOS=$(grep -o '"macos_tar_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
+    ATUAL_OS=$(grep -o '"os_iso_url"[^,]*' "$SRC/version.json" | sed 's|.*/||; s|"||g')
 fi
+
+# Trava de seguranca no servidor: remover imediatamente qualquer ISO interna (*full*) caso apareca
+find "$SRC" -maxdepth 2 -type f -iname "*full*.iso" -exec rm -f {} + 2>/dev/null || true
 
 if [ -z "$ATUAL" ] || [ ! -f "$SRC/$ATUAL" ]; then
     echo "  [AVISO] nao consegui identificar o pacote Win64 atual pelo version.json."
@@ -106,6 +111,24 @@ if [ -n "$ATUAL_MACOS" ] && [ -f "$SRC/$ATUAL_MACOS" ]; then
         fi
     done
     [ "$apagados_macos" = "0" ] && echo "  nenhuma versao macOS antiga para apagar."
+fi
+
+if [ -n "$ATUAL_OS" ] && [ -f "$SRC/os/$ATUAL_OS" ]; then
+    echo "  mantendo Karamelo OS ISO: os/$ATUAL_OS"
+    apagados_os=0
+    for iso in "$SRC"/os/karamelo-os-*.iso; do
+        [ -f "$iso" ] || continue
+        base=$(basename "$iso")
+        [ "$base" = "$ATUAL_OS" ] && continue
+        tam=$(du -h "$iso" | cut -f1)
+        if rm -f "$iso"; then
+            echo "  apagada ISO antiga: os/$base ($tam)"
+            apagados_os=$((apagados_os + 1))
+        else
+            echo "  [ERRO] nao consegui apagar os/$base"
+        fi
+    done
+    [ "$apagados_os" = "0" ] && echo "  nenhuma versao antiga do Karamelo OS para apagar."
 fi
 
 echo ""
@@ -190,6 +213,13 @@ for f in "$SRC"/*; do
     [ "$code" = "200" ] || fail=1
 done
 
+if [ -n "$ATUAL_OS" ] && [ -f "$SRC/os/$ATUAL_OS" ]; then
+    hdr_os=$(curl -sI -o /dev/null -w 'HTTP_CODE:%{http_code}' --max-time 20 "https://$DOMAIN/downloads/os/$ATUAL_OS")
+    code_os=${hdr_os##*HTTP_CODE:}
+    printf '  %-4s os/%s\n' "$code_os" "$ATUAL_OS"
+    [ "$code_os" = "200" ] || fail=1
+fi
+
 echo ""
 echo "=== 7. Conferindo binarios x version.json ==="
 # Cada binario do auto-update tem que ter o SHA-256 que o manifesto anuncia,
@@ -210,6 +240,22 @@ for par in "Karamelo.exe:exe" "Karamelo_linux:linux_bin" "Karamelo_mac:macos_bin
         echo "  ERRO $arq: arquivo ${real:0:12}... manifesto ${esperado:0:12}..."; fail=1
     fi
 done
+
+if [ -n "$ATUAL_OS" ]; then
+    esperado_os=$(grep -o '"os_iso_sha256"[^,}]*' "$SRC/version.json" 2>/dev/null | sed 's/.*: *"//; s/".*//' | tr 'A-F' 'a-f')
+    if [ -n "$esperado_os" ]; then
+        if [ ! -f "$SRC/os/$ATUAL_OS" ]; then
+            echo "  FALTA os/$ATUAL_OS (o manifesto anuncia, o servidor nao tem)"; fail=1
+        else
+            real_os=$(sha256sum "$SRC/os/$ATUAL_OS" | cut -d' ' -f1)
+            if [ "$real_os" = "$esperado_os" ]; then
+                echo "  ok   os/$ATUAL_OS"
+            else
+                echo "  ERRO os/$ATUAL_OS: arquivo ${real_os:0:12}... manifesto ${esperado_os:0:12}..."; fail=1
+            fi
+        fi
+    fi
+fi
 
 echo ""
 if [ "$fail" = "0" ]; then

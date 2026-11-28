@@ -141,6 +141,7 @@ BLOCKS = {
             "version", "title", "release_date", "notes", "force_full_package"),
     "linux_bin": ("linux_bin_url", "linux_bin_size", "linux_bin_sha256", "linux_bin_version", "linux_tar_url"),
     "macos_bin": ("macos_bin_url", "macos_bin_size", "macos_bin_sha256", "macos_bin_version", "macos_tar_url"),
+    "os_iso": ("os_version", "os_release_date", "os_iso_name", "os_iso_url", "os_iso_size", "os_iso_sha256"),
 }
 
 
