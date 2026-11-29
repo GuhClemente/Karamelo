@@ -1042,6 +1042,7 @@ std::vector<PortGameInfo> PortGetAvailableList() {
         PortGameInfo info;
         info.id = def.id;
         info.name = def.display_name;
+        info.origin = def.origin;
         info.rom_pattern = def.rom_keywords.empty() ? "" : def.rom_keywords.front();
 
         std::string dir = ResolvePortDir(def.id);

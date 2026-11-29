@@ -7,6 +7,7 @@
 struct PortGameInfo {
     std::string id;
     std::string name;
+    std::string origin;       // console code from the catalog (PortDefinition::origin)
     std::string exe_path;
     std::string working_dir;
     std::string rom_pattern;

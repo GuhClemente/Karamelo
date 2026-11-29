@@ -39,12 +39,12 @@ SKIP_RE = re.compile(r"(source|src)\b|_old\b", re.I)
 # Ordem dos campos: a mesma de PortCatalogToJson (src/port_catalog.cpp), para
 # o arquivo sair identico ao que o app grava com --dump-port-catalog.
 FIELDS = [
-    ("id", "str"), ("display_name", "str"), ("repo", "str"), ("exe_hint", "str"),
+    ("id", "str"), ("display_name", "str"), ("origin", "str"), ("repo", "str"), ("exe_hint", "str"),
     ("needs_rom", "bool"), ("rom_keywords", "list"), ("has_linux_build", "bool"),
     ("has_macos_build", "bool"), ("exe_relpath", "str"), ("launch_args", "list"),
     ("console_log_relpath", "str"), ("x360_game_dir", "str"), ("iso_keywords", "list"),
     ("iso_dirs", "list"), ("iso_exts", "list"), ("iso_disc_id", "str"), ("iso_disc_rev", "int"),
-    ("iso_disc_label", "str"), ("hidden", "bool"), ("downloads_json_url", "str"),
+    ("iso_disc_label", "str"), ("hidden", "bool"), ("downloads_json_url", "str"), ("direct_url", "str"),
     ("rom_exclude_keywords", "list"), ("iso_keywords_whole_word", "bool"), ("psp_game_dir", "str"),
     ("release_tag", "str"), ("setup_relpath", "str"), ("setup_args", "list"),
     ("setup_done_relpath", "str"), ("detached_process", "str"), ("asset_sha256", "map"), ("notes", "str"),
