@@ -51,6 +51,11 @@ void CoreReset();
 bool CoreIsRunning();
 // The file the running game came from, as the player opened it.
 std::string CoreGetActiveRomPath();
+// Opens the running game again (so a core option marked "(Restart)" takes
+// effect) and puts it back exactly where it was: its state is taken in memory
+// first and restored once the game is up again. False, leaving the game as it
+// is, when the core cannot save a state.
+bool CoreReopenKeepingState(const char* rom_path, const char* core_dll_hint);
 // Netplay, from the core thread and between frames only.
 size_t CoreNetStateSize();
 bool CoreNetStateSave(void* data, size_t size);

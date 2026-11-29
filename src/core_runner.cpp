@@ -144,6 +144,38 @@ static enum retro_pixel_format core_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
 // only ever swaps its own index with the atomic slot, so the buffer being read
 // can never be the buffer being written.
 static uint32_t g_triple_fb[3][MAX_FB_WIDTH * MAX_FB_HEIGHT];
+
+// The frame buffers hold MAX_FB_WIDTH * MAX_FB_HEIGHT pixels, stored row after
+// row at the frame's own width - so what has to fit is the pixel count, not
+// each side. Clamping each side cut melonDS's two screens side by side at 6x
+// (4612x2304, 10.6 MP of the 11 MP budget) to 3840 wide. A side may now go up
+// to 8192 while the total fits; past the budget it falls back to the old
+// per-side clamp.
+static void ClampFrameToBudget(unsigned& w, unsigned& h)
+{
+	const unsigned long long budget = (unsigned long long)MAX_FB_WIDTH * MAX_FB_HEIGHT;
+	if (w <= 8192 && h <= 8192 && (unsigned long long)w * h <= budget) return;
+	if (w > MAX_FB_WIDTH)  w = MAX_FB_WIDTH;
+	if (h > MAX_FB_HEIGHT) h = MAX_FB_HEIGHT;
+}
+
+// For a frame on the GPU: the size to read it back at so the WHOLE picture
+// fits the buffers - scaled down, aspect kept, instead of cut. melonDS's two
+// screens at 7x (5404x2688) and 8x (6176x3072) are past the budget; the old
+// clamp read a 3840-wide corner of them, which the screen then blew up. The
+// GPU scales it (HwReadPixelsScaled); that is still sharper than 6x, being
+// supersampled down to a display that is smaller anyway.
+static void FitFrameToBudget(unsigned& w, unsigned& h)
+{
+	const double budget = (double)MAX_FB_WIDTH * MAX_FB_HEIGHT;
+	double s = 1.0;
+	if ((double)w * h > budget) s = sqrt(budget / ((double)w * h));
+	if (w * s > 8192.0) s = 8192.0 / w;
+	if (h * s > 8192.0) s = 8192.0 / h;
+	if (s >= 1.0) return;
+	w = (unsigned)(w * s); if (w < 1) w = 1;
+	h = (unsigned)(h * s); if (h < 1) h = 1;
+}
 static unsigned g_fb_dim_w[3] = { 320, 320, 320 };
 static unsigned g_fb_dim_h[3] = { 240, 240, 240 };
 
@@ -310,6 +342,16 @@ static void SetPortDevicesGuarded();
 // next retro_run - see CoreSetSaturn3DPad).
 static std::atomic<int>  s_saturn_3d_pad{ 0 };
 static std::atomic<bool> s_port_devices_dirty{ false };
+
+// Reopening the running game with a "(Restart)" option applied, without losing
+// the player's place (CoreReopenKeepingState). The state is taken and put back
+// on the core thread between frames - never in the middle of retro_run().
+static std::atomic<bool> s_carry_capture_request{ false };
+static std::atomic<int>  s_carry_capture_result{ 0 };   // 0 waiting, 1 taken, -1 failed
+static std::atomic<bool> s_carry_restore_pending{ false };
+static std::vector<uint8_t> s_carry_state;
+static std::string s_carry_rom;
+static void CarryStateOnFrame();
 
 // Toast Notification State. Written by the core thread, read by the UI thread
 // every frame, so it is a fixed buffer under a lock rather than a std::string:
@@ -2774,8 +2816,32 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 	const bool from_gpu = (data == RETRO_HW_FRAME_BUFFER_VALID);
 	if (!from_gpu && (!data || data == (void*)1)) return;
 
-	if (width > MAX_FB_WIDTH) width = MAX_FB_WIDTH;
-	if (height > MAX_FB_HEIGHT) height = MAX_FB_HEIGHT;
+	// What the core drew (src) and what is read back (width x height): the
+	// same, except a GPU frame too big for the buffers, which is scaled down
+	// whole on the GPU (OpenGL) - the other backends still clamp.
+	const unsigned src_w = width, src_h = height;
+	if (from_gpu && !D3D11HwIsActive() && !VkHwIsActive())
+	{
+		// The core can start drawing bigger mid-game - melonDS when its
+		// internal resolution is raised from the menu. Its framebuffer was
+		// sized at load, so the picture came out cut (and the cut part blown
+		// up). Grow it now; the core asks for the framebuffer every frame, so
+		// from the next frame on it draws whole. This frame is skipped.
+		unsigned sw = 0, sh = 0;
+		HwGetSurfaceSize(&sw, &sh);
+		if (src_w > sw || src_h > sh)
+		{
+			const unsigned nw = src_w > sw ? (src_w > 8192 ? 8192 : src_w) : sw;
+			const unsigned nh = src_h > sh ? (src_h > 8192 ? 8192 : src_h) : sh;
+			CoreLogPrintf(RETRO_LOG_INFO, "[HW] core passou a desenhar %ux%u; superficie %ux%u -> %ux%u",
+				src_w, src_h, sw, sh, nw, nh);
+			HwEnsureSurface(nw, nh);
+			return;
+		}
+		FitFrameToBudget(width, height);
+	}
+	else
+		ClampFrameToBudget(width, height);
 
 	core_fb_width = width;
 	core_fb_height = height;
@@ -2790,6 +2856,8 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 		// for a given loaded core - dispatch on whichever it is.
 		bool hw_ok = D3D11HwIsActive() ? D3D11HwReadPixels(dst_fb, width, height)
 		           : VkHwIsActive()    ? VkHwReadPixels(dst_fb, width, height)
+		           : (src_w != width || src_h != height)
+		                               ? HwReadPixelsScaled(dst_fb, src_w, src_h, width, height)
 		                               : HwReadPixels(dst_fb, width, height);
 		if (!hw_ok) return;
 
@@ -2878,14 +2946,17 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 	// us instantly whether a core is emitting real pixels. Logging it forever
 	// would just bloat the log.
 	static int nonblack_logged = 0;
+	if (g_video_diag_frames == 0) nonblack_logged = 0;   // per game, not per run of the app
 	uint32_t acc = 0;
-	if (g_video_diag_frames < 300 && nonblack_logged < 5)
+	if (g_video_diag_frames < 600 && nonblack_logged < 5)
 	{
 		for (unsigned yy = 0; yy < height; yy += 4)
 			for (unsigned xx = 0; xx < width; xx += 4)
 				acc |= dst_fb[yy * width + xx] & 0x00FFFFFFu;
 
-		if (g_video_diag_frames < 5 || acc)
+		// Also every 100th frame while still black: "black for 10 s" is then
+		// visible in the log, not just the absence of a nonblack line.
+		if (g_video_diag_frames < 5 || acc || g_video_diag_frames % 100 == 0)
 		{
 			if (acc) nonblack_logged++;
 			CoreLogPrintf(RETRO_LOG_INFO, "[VIDEO] f=%ld %ux%u pitch=%u fmt=%d nonblack=%s",
@@ -4044,8 +4115,11 @@ static FrameRunResult RunOneFrameGuarded()
 	FrameRunResult r = { true, 0, NULL };
 	// A port device change the menu asked for lands here, on the core thread
 	// and between frames, never in the middle of retro_run().
+	if (HwIsActive())
+		HwRedeliverResetIfPending();
 	if (s_port_devices_dirty.exchange(false))
 		SetPortDevicesGuarded();
+	CarryStateOnFrame();
 #if defined(_WIN32) && defined(_MSC_VER)
 	__try
 	{
@@ -5244,6 +5318,61 @@ static bool RetroUnserializeGuarded(const void* data, size_t size)
 size_t CoreNetStateSize() { return RetroSerializeSizeGuarded(); }
 bool CoreNetStateSave(void* data, size_t size) { return RetroSerializeGuarded(data, size); }
 bool CoreNetStateLoad(const void* data, size_t size) { return RetroUnserializeGuarded(data, size); }
+
+static void CarryStateOnFrame()
+{
+	if (s_carry_capture_request.exchange(false))
+	{
+		const size_t n = RetroSerializeSizeGuarded();
+		s_carry_state.resize(n);
+		const bool ok = n > 0 && RetroSerializeGuarded(s_carry_state.data(), n);
+		if (!ok) s_carry_state.clear();
+		CoreLogPrintf(RETRO_LOG_INFO, "[REOPEN] estado guardado: %s (%u bytes)", ok ? "sim" : "nao", (unsigned)n);
+		s_carry_capture_result.store(ok ? 1 : -1);
+		return;
+	}
+	// Put back once the reopened game is committed (after the load's
+	// probation frames), and only into the same game.
+	if (s_carry_restore_pending.load() && is_game_loaded &&
+	    InterlockedCompareExchange(&g_core_state, 0, 0) == CORE_STATE_RUNNING)
+	{
+		s_carry_restore_pending.store(false);
+		EnterCriticalSection(&name_lock);
+		const bool same = s_active_rom_path == s_carry_rom;
+		LeaveCriticalSection(&name_lock);
+		const bool ok = same && !s_carry_state.empty() &&
+			RetroUnserializeGuarded(s_carry_state.data(), s_carry_state.size());
+		CoreLogPrintf(RETRO_LOG_INFO, "[REOPEN] estado devolvido: %s", ok ? "sim" : "nao");
+		CoreSetToast(ok ? "OPCAO APLICADA - CONTINUANDO DE ONDE PAROU"
+		                : "OPCAO APLICADA - NAO DEU PARA VOLTAR AO PONTO", 180);
+		s_carry_state.clear();
+		s_carry_state.shrink_to_fit();
+	}
+}
+
+bool CoreReopenKeepingState(const char* rom_path, const char* core_dll_hint)
+{
+	if (!rom_path || !rom_path[0] || !CoreIsRunning()) return false;
+	s_carry_restore_pending.store(false);
+	s_carry_capture_result.store(0);
+	s_carry_capture_request.store(true);
+	// The core thread takes it on its next frame: a second is plenty.
+	for (int i = 0; i < 200 && s_carry_capture_result.load() == 0; i++) Sleep(5);
+	s_carry_capture_request.store(false);
+	if (s_carry_capture_result.load() != 1)
+	{
+		CoreLogPrintf(RETRO_LOG_WARN, "[REOPEN] o core nao entregou o estado; jogo nao foi reaberto");
+		return false;
+	}
+	s_carry_rom = rom_path;
+	if (!CoreRequestLoad(rom_path, core_dll_hint))
+	{
+		s_carry_state.clear();
+		return false;
+	}
+	s_carry_restore_pending.store(true);
+	return true;
+}
 bool CoreNetKeepWaiting() { return InterlockedCompareExchange(&core_thread_running, 0, 0) && is_game_loaded; }
 
 std::string CoreGetActiveRomPath()
@@ -5702,8 +5831,11 @@ static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 	{
 		unsigned hw_w = av_info.geometry.max_width  ? av_info.geometry.max_width  : core_fb_width;
 		unsigned hw_h = av_info.geometry.max_height ? av_info.geometry.max_height : core_fb_height;
-		if (hw_w > MAX_FB_WIDTH)  hw_w = MAX_FB_WIDTH;
-		if (hw_h > MAX_FB_HEIGHT) hw_h = MAX_FB_HEIGHT;
+		// Full size: the core draws its whole picture here. Only the read-back
+		// is held to the buffer budget (FitFrameToBudget). 8192 stays under
+		// every GPU's texture limit.
+		if (hw_w > 8192) hw_w = 8192;
+		if (hw_h > 8192) hw_h = 8192;
 
 		CoreLogPrintf(RETRO_LOG_INFO,
 			"[HW] geometria do core: base=%ux%u max=%ux%u -> superficie %ux%u",

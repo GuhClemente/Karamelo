@@ -1820,6 +1820,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		// for a load that had worked.
 		std::vector<const char*> pos;
 		bool input_probe = false;
+		int run_seconds = 0;   // --run-seconds N: keep the game running N s before shutdown
+		std::vector<std::string> opts_later;   // --opt-later key=value: set mid-game (see below)
+		bool want_screenshot = false;
 		int probe_delay_ms = 1500;
 		for (int i = 2; i < __argc; i++)
 		{
@@ -1833,6 +1836,34 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				// Seconds of play before the presses: a disc system (FM Towns) is still
 				// booting a second after the first frame and reads no input yet.
 				probe_delay_ms = atoi(__argv[++i]) * 1000;
+				continue;
+			}
+			// --opt key=value: a core option set before the load, as if the
+			// player had chosen it (melonds_opengl_renderer=enabled, ...).
+			if (_stricmp(__argv[i], "--opt") == 0 && i + 1 < __argc)
+			{
+				std::string kv = __argv[++i];
+				const size_t eq = kv.find('=');
+				if (eq != std::string::npos)
+				{
+					CoreSetOption(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str());
+					log("opcao forcada: %s", kv.c_str());
+				}
+				continue;
+			}
+			if (_stricmp(__argv[i], "--screenshot") == 0)
+			{
+				want_screenshot = true;   // a BMP of the last frame in screenshots/
+				continue;
+			}
+			if (_stricmp(__argv[i], "--opt-later") == 0 && i + 1 < __argc)
+			{
+				opts_later.push_back(__argv[++i]);
+				continue;
+			}
+			if (_stricmp(__argv[i], "--run-seconds") == 0 && i + 1 < __argc)
+			{
+				run_seconds = atoi(__argv[++i]);
 				continue;
 			}
 			if (_stricmp(__argv[i], "--driver") == 0 && i + 1 < __argc)
@@ -1896,6 +1927,26 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			log("video: frames=%ld running=%d", frames, running ? 1 : 0);
 		}
 		const bool produced_video = running && frames >= 5;
+		if (produced_video && run_seconds > 0)
+		{
+			// --opt-later: changed halfway through the run, the way a player
+			// changes an option from the menu while the game is going.
+			if (!opts_later.empty())
+			{
+				Sleep((DWORD)run_seconds * 500);
+				for (const std::string& kv : opts_later)
+				{
+					const size_t eq = kv.find('=');
+					if (eq == std::string::npos) continue;
+					CoreSetOption(kv.substr(0, eq).c_str(), kv.substr(eq + 1).c_str());
+					log("opcao mudada com o jogo rodando: %s", kv.c_str());
+				}
+			}
+			Sleep((DWORD)run_seconds * (opts_later.empty() ? 1000 : 500));
+			log("rodou %d s: frames=%ld running=%d", run_seconds, CoreGetVideoFrameCount(), CoreIsRunning() ? 1 : 0);
+			if (want_screenshot)
+				log("screenshot: %s", CoreTakeScreenshot() ? "salvo em screenshots/" : "falhou");
+		}
 
 		// --input-probe: with the game up, press every button once and check
 		// nothing else reached the core (CoreRunInputProbe). A second or so of
