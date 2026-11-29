@@ -109,6 +109,25 @@ Ele sobe `catalog_version` e regera o cabeçalho embutido quando algo muda.
     com versão nova e abre um PR com a tabela do resultado. Nada chega ao
     jogador sem o merge e o `deploy_ports_catalog.bat`.
 
-Descoberta de ports novos (busca no GitHub, Discord, RSS) fica fora daqui: é o
-papel sugerido para o n8n - ele só precisa abrir uma issue ou um PR com a
-entrada nova, e o mesmo check acima valida.
+## Descobrir ports novos
+
+`python tools/recomp_feed_scan.py` cruza o catálogo do
+[RecompLauncher](https://github.com/elripalda/RecompLauncher) (GPL-3.0) com o
+`data/ports.json` e lista o que ainda não temos **e já tem release para
+Windows**, por console, do mais baixado para o menos. A fonte é o
+`https://recomplauncher.com/pc-catalog.json` que o próprio launcher baixa (~2100
+projetos, com console de origem, repositório, versão, sistemas, downloads,
+estrelas, licença e se o código foi feito com IA); `--feed` limita aos
+recém-chegados do RSS `https://recomplauncher.com/feed.xml`.
+
+- Sem opção: só o que apareceu desde a última execução (o que já foi listado
+  fica em `cache/recomp_catalog_seen.json`). `--all` lista tudo de novo.
+- Filtros: `--origin n64,ps1,ps2,snes,gc` (ids de console do catálogo deles),
+  `--min-stars N`, `--with-pc` (ports de jogos de PC).
+- `--verify N` confere no GitHub a release dos N primeiros (o catálogo deles
+  pode estar atrasado). `--out arquivo.md` grava o relatório.
+
+É só descoberta: o catálogo deles não filtra nada (o RSS já trouxe um "GTA VI
+nativo"), lista vários projetos do mesmo jogo, e boa parte se declara feita com
+IA. Cada candidato ainda passa pelo processo de [Adicionar ou alterar um
+port](#adicionar-ou-alterar-um-port), e o check do PR acima instala de verdade.
