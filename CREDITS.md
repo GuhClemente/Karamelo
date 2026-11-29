@@ -253,10 +253,13 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | The Simpsons Arcade | 🪟 | [cheviman/simpsons-decomp](https://github.com/cheviman/simpsons-decomp) |
 | Ridge Racer V (Fukami) | 🪟🐧🍎 | [danisandoval/fukami](https://github.com/danisandoval/fukami) |
 | Screamer Rally | 🪟 | [Rick-Barber/ScreamerRally-Recomp](https://github.com/Rick-Barber/ScreamerRally-Recomp) |
+| GoldenEye 007 (Wii) | 🪟🐧 | [Coockie1173/Janus-Project](https://github.com/Coockie1173/Janus-Project) |
+| Shadow of the Colossus | 🪟🐧 | [GenissonEmilio/ShadowOfTheColossusPC](https://github.com/GenissonEmilio/ShadowOfTheColossusPC) |
+| R4: Ridge Racer Type 4 | 🪟 | [i5han/R4-remix](https://github.com/i5han/R4-remix) |
 
-**66 de 107 têm build Linux** e **47 de 107 têm build macOS** (Apple Silicon /
-Universal), verificado em 24/11/2026 contra a release mais recente de cada
-repositório (adicionados ports das Ondas 1, 2, 3 e 4: DK64, Paper Mario 64, Twilight Princess, Link's Awakening HD, JSRF, Two Towers, Silent Hill, P.T., Mega Man X, Ninja Gaiden Black, SMS, Luigi's Mansion, Shaolin Monks, Jet Force Gemini, Forza Horizon, Lost Odyssey, Zelda 3, Splinter Cell DA, Mercenaries, Fable II, GoldenEye XBLA, CTR High Octane, Minish Cap, TriAevum, Top Gear, SSF2T HD Remix, Castlevania 64, Rondo of Blood, Street Fighter III, Animal Crossing City Folk, Road Rash Trilogy, Syndicate Plus, Need for Speed Hot Pursuit 2, The Simpsons Arcade, Ridge Racer V (Fukami) e Screamer Rally; Burnout 3, Skate 3 e Mario Kart Wii ficaram fora do menu - ver "Fora do menu" abaixo). Os outros publicam build utilizável apenas no Windows por este
+**68 de 110 têm build Linux** e **47 de 110 têm build macOS** (Apple Silicon /
+Universal), verificado em 28/11/2026 contra a release mais recente de cada
+repositório (adicionados ports das Ondas 1, 2, 3 e 4: DK64, Paper Mario 64, Twilight Princess, Link's Awakening HD, JSRF, Two Towers, Silent Hill, P.T., Mega Man X, Ninja Gaiden Black, SMS, Luigi's Mansion, Shaolin Monks, Jet Force Gemini, Forza Horizon, Lost Odyssey, Zelda 3, Splinter Cell DA, Mercenaries, Fable II, GoldenEye XBLA, CTR High Octane, Minish Cap, TriAevum, Top Gear, SSF2T HD Remix, Castlevania 64, Rondo of Blood, Street Fighter III, Animal Crossing City Folk, Road Rash Trilogy, Syndicate Plus, Need for Speed Hot Pursuit 2, The Simpsons Arcade, Ridge Racer V (Fukami), Screamer Rally, GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4; Burnout 3, Skate 3, Mario Kart Wii e Super Hang-On Ultimate ficaram fora do menu - ver "Fora do menu" abaixo). Os outros publicam build utilizável apenas no Windows por este
 app. Revisado em 18/10/2026: F-Zero X ganhou build Linux (🪟🐧🍎). No macOS, o Karamelo suporta pacotes `.app`, arquivos `.zip`,
 `.tar.xz`/`.tar.gz` e imagens de disco `.dmg` (montadas e extraídas
 transparentemente via `hdiutil`) com binários Mach-O nativos e prioriza
@@ -440,6 +443,31 @@ interpolação de alta taxa de quadros (60+ FPS), 108 shaders CRT do RetroArch /
 suporte a controles XInput com vibração e alternância dinâmica de clima (dia, noite e neblina).
 O jogador fornece a imagem de CD original (`.cue`/`.bin`, `.iso` ou `.mds`/`.mdf`) em `roms/DOS/`
 ou `roms/PC/`; o Karamelo passa o caminho com `--disc {iso}`.
+
+Um detalhe da linha do GoldenEye 007 (Wii): é a recompilação estática nativa para PC de
+**GoldenEye 007** de Nintendo Wii (Eurocom / Activision, 2010, `SJBE52` NTSC-U) construída
+sobre `wiikit` e SDL3 por Coockie1173 (`Coockie1173/Janus-Project`), sob licença MPL-2.0.
+Publica pacotes portáteis para Windows x64 e Linux x86_64 com taxa de quadros destravada
+(até 275 FPS), ajuste de FOV, widescreen, suporte nativo a mouse/teclado e controles,
+modpacks e multiplayer online comunitário. Se o jogador tiver a imagem em `roms/Wii/`
+(`.rvz`, `.iso`, `.wbfs` ou `.wia`), o Karamelo extrai automaticamente no primeiro início
+com `--extract`; caso contrário, a janela própria em SDL3 do port solicita o disco.
+
+Um detalhe da linha do Shadow of the Colossus: é a recompilação estática nativa para PC
+de **Shadow of the Colossus** de PlayStation 2 (`SCUS-97472` USA / `SCES-53326` PAL) sobre
+Celosia / PS2Recomp por Genisson Emilio (`GenissonEmilio/ShadowOfTheColossusPC`), sob
+licença GPL-3.0 (a mesma do Karamelo). Publica pacotes autossuficientes para Windows x64 e
+Linux x86_64 que já trazem o compilador Clang embutido (sem exigir SDK ou Docker no sistema),
+além de widescreen, upscaling FSR 1 e suporte integrado offline à tradução brasileira (PT-BR).
+
+Um detalhe da linha do R4: Ridge Racer Type 4: é o port nativo de PC de **R4: Ridge Racer
+Type 4** de PlayStation (`SLUS-00797` USA) por i5han (`i5han/R4-remix`), sob licença
+CC BY-NC-SA 4.0, para Windows x64 (DirectX 12). Oferece três modos gráficos alternáveis em
+tempo real (*Original*, *Clean* em alta resolução e *Remaster* com Path Tracing + DLSS),
+widescreen/ultrawide, taxa de quadros destravada e suporte nativo a controles XInput,
+DualShock 4 e DualSense. Como o pacote passa do limite de 2 GB do GitHub Releases, o
+Karamelo faz o download em streaming direto do servidor oficial do projeto (`downloads.psxremix.dev`)
+e vincula automaticamente os arquivos `.cue` + `.bin` do jogador de `roms/PSX/` na pasta do port.
 
 Um detalhe da linha do Conker's Bad Fur Day: é o port nativo de **Conker's Bad Fur
 Day** (Nintendo 64) via recompilação estática com RT64 (código por sciaschi,

@@ -96,6 +96,11 @@ struct PortDefinition {
     // "linux":url,"macos":url}}, ...]}, newest first - and DownloadAndInstall
     // reads that instead of the GitHub API. `repo` stays for credits only.
     std::string downloads_json_url;
+    // Non-empty: direct HTTPS archive URL when a release exceeds GitHub's 2 GB
+    // asset cap and hosts its zip on an external CDN (e.g. R4 Remix). Checked
+    // against has_linux_build / has_macos_build and asset_sha256 just like a
+    // GitHub release asset.
+    std::string direct_url;
     // A ROM whose lowercased file name contains any of these is never picked,
     // even when every rom_keywords entry matches - Wayne Gretzky's 3D Hockey
     // '98 shares every word of the original's name.
