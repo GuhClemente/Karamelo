@@ -180,6 +180,7 @@ bool PortCatalogParse(const std::string& json, PortCatalog& out, std::string& er
             !GetString(e, "iso_disc_label", d.iso_disc_label, error, where) ||
             !GetBool(e, "hidden", d.hidden, error, where) ||
             !GetString(e, "downloads_json_url", d.downloads_json_url, error, where) ||
+            !GetString(e, "direct_url", d.direct_url, error, where) ||
             !GetList(e, "rom_exclude_keywords", d.rom_exclude_keywords, error, where) ||
             !GetBool(e, "iso_keywords_whole_word", d.iso_keywords_whole_word, error, where) ||
             !GetString(e, "psp_game_dir", d.psp_game_dir, error, where) ||
@@ -238,6 +239,11 @@ bool PortCatalogParse(const std::string& json, PortCatalog& out, std::string& er
             error = where + ": downloads_json_url precisa ser https://";
             return false;
         }
+        if (!d.direct_url.empty() &&
+            (d.direct_url.rfind("https://", 0) != 0 || d.direct_url.find_first_of(" \t\r\n") != std::string::npos)) {
+            error = where + ": direct_url precisa ser https:// valido";
+            return false;
+        }
         cat.ports.push_back(std::move(d));
     }
 
@@ -273,6 +279,7 @@ std::string PortCatalogToJson(const PortCatalog& catalog)
         PutString(o, first, "iso_disc_label", d.iso_disc_label);
         PutBool(o, first, "hidden", d.hidden, false);
         PutString(o, first, "downloads_json_url", d.downloads_json_url);
+        PutString(o, first, "direct_url", d.direct_url);
         PutList(o, first, "rom_exclude_keywords", d.rom_exclude_keywords);
         PutBool(o, first, "iso_keywords_whole_word", d.iso_keywords_whole_word, false);
         PutString(o, first, "psp_game_dir", d.psp_game_dir);

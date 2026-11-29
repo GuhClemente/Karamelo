@@ -1,5 +1,5 @@
 {
-  "catalog_version": 18,
+  "catalog_version": 19,
   "ports": [
     {
       "id": "DrMario64",
@@ -2179,6 +2179,69 @@
         "ScreamerRally-0.1.1.zip": "0e99456af42272b14f514df37368b11110b6aeb8265804b5f6577b71d0ba531b"
       },
       "notes": "Screamer Rally (Milestone 1997 MS-DOS/3dfx) native x86 recompilation in Rust/D3D11 by Rick Barber. Features Claude Renderer (4K, real widescreen), high frame rate interpolation, 108 CRT shaders and XInput with vibration. Reads user CD image via --disc."
+    },
+    {
+      "id": "JanusProject",
+      "display_name": "GoldenEye 007 (Wii)",
+      "repo": "Coockie1173/Janus-Project",
+      "exe_hint": "Janus-Project.exe",
+      "has_linux_build": true,
+      "launch_args": [
+        "--fullscreen",
+        "--no-update-check"
+      ],
+      "iso_keywords": [
+        "goldeneye"
+      ],
+      "iso_dirs": [
+        "Wii"
+      ],
+      "iso_exts": [
+        ".rvz",
+        ".iso",
+        ".wbfs",
+        ".wia"
+      ],
+      "iso_disc_id": "SJBE52",
+      "iso_disc_label": "GOLDENEYE 007 WII USA (SJBE52)",
+      "notes": "GoldenEye 007 (Wii 2010, Eurocom/Activision, NTSC-U SJBE52) native PC static recompilation on wiikit + SDL3 (MPL-2.0) by Coockie1173. Supports Windows x64 and Linux x64, unlocked FPS up to 275 Hz, FOV, mouse/keyboard, modpacks and online multiplayer. Upstream publishes a rolling 'latest' tag; Karamelo auto-extracts a matching disc from roms/Wii/ on first launch or falls back to the built-in SDL3 disc picker."
+    },
+    {
+      "id": "ShadowOfTheColossusPC",
+      "display_name": "Shadow of the Colossus",
+      "repo": "GenissonEmilio/ShadowOfTheColossusPC",
+      "exe_hint": "ShadowOfTheColossusPC.exe",
+      "has_linux_build": true,
+      "release_tag": "v1.2.16",
+      "asset_sha256": {
+        "ShadowOfTheColossusPC-1.2.16-linux-x86_64.tar.gz": "4a3770b7ec973e241cc1b03c9b5b60520488d4352feb55d200d4107044101fb9",
+        "ShadowOfTheColossusPC-1.2.16-windows-x86_64.zip": "e94922c51502298e046e3a8695e10c44710f57b9a7b45db1d9a2011941fcc184"
+      },
+      "notes": "Shadow of the Colossus (PS2 SCUS-97472 USA / SCES-53326 PAL) native PC static recompilation on Celosia/PS2Recomp (GPL-3.0) by Genisson Emilio. Supports Windows x64 and Linux x64 with a self-contained bundled Clang toolchain, widescreen, FSR 1, and built-in offline PT-BR translation patch support."
+    },
+    {
+      "id": "R4Remix",
+      "display_name": "R4: Ridge Racer Type 4",
+      "repo": "i5han/R4-remix",
+      "exe_hint": "r4r.exe",
+      "needs_rom": true,
+      "exe_relpath": "r4r.exe",
+      "iso_keywords": [
+        "ridge",
+        "racer",
+        "4"
+      ],
+      "iso_dirs": [
+        "PSX",
+        "PlayStation",
+        "PS1"
+      ],
+      "iso_exts": [
+        ".cue",
+        ".bin"
+      ],
+      "direct_url": "https://downloads.psxremix.dev/r4r-cadc145.zip",
+      "notes": "R4: Ridge Racer Type 4 (PS1 USA SLUS-00797) native Windows x64 PC port (CC BY-NC-SA 4.0) by i5han with Original, Clean and Path-Traced Remaster rendering modes, widescreen/ultrawide, unlocked frame rates and XInput/DualShock 4/DualSense support. Release 0.1.0 exceeds GitHub's 2 GB asset limit and is served from downloads.psxremix.dev; Karamelo streams the archive to disk and links the user's .cue + .bin disc files from roms/PSX/ next to r4r.exe."
     }
   ]
 }

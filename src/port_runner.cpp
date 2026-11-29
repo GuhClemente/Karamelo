@@ -581,10 +581,11 @@ static bool IsWindowsAssetName(const std::string& lower_name) {
 // downloaded a binary that failed to even start with a Windows architecture-
 // mismatch error on this ordinary x64 test machine.
 static int ArchPreferenceRank(const std::string& lower_name) {
+    int legacy_penalty = ContainsAny(lower_name, { "old-cpu", "old_cpu", "legacy" }) ? 1 : 0;
     bool is_64 = ContainsAny(lower_name, { "x86_64", "x86-64" });
-    if (!is_64 && ContainsAny(lower_name, { "arm64", "aarch64" })) return 2;
-    if (!is_64 && ContainsAny(lower_name, { "i686", "x86", "win32", "32bit" })) return 1;
-    return 0;
+    if (!is_64 && ContainsAny(lower_name, { "arm64", "aarch64" })) return 20 + legacy_penalty;
+    if (!is_64 && ContainsAny(lower_name, { "i686", "x86", "win32", "32bit" })) return 10 + legacy_penalty;
+    return legacy_penalty;
 }
 
 // A release can ship a companion dev/build tool as a second, equally
@@ -597,7 +598,8 @@ static int ArchPreferenceRank(const std::string& lower_name) {
 static bool LooksLikeCompanionTool(const std::string& lower_name) {
     return ContainsAny(lower_name, { "assetbuilder", "asset-builder", "toolkit", "buildtools",
                                       "build-tools", "sdk", "debug-symbols", "debug_symbols",
-                                      "-pdb", "_pdb", "symbols", "-mods", "_mods", "mods.zip" });
+                                      "-pdb", "_pdb", "symbols", "-mods", "_mods", "mods.zip",
+                                      "modpack", "bhoppack", "classicspack" });
 }
 
 // Prefers an archive over a bare .exe/.msi when a release offers both -
@@ -810,10 +812,22 @@ static GhAsset PickFromDownloadsFeed(const std::string& json) {
 }
 
 static bool DownloadAndInstall(const PortDefinition& def, std::string& out_error) {
-    if (def.repo.empty() && def.downloads_json_url.empty()) { out_error = Tr("sem repositorio configurado", "no repository configured"); return false; }
+    if (def.repo.empty() && def.downloads_json_url.empty() && def.direct_url.empty()) {
+        out_error = Tr("sem repositorio configurado", "no repository configured");
+        return false;
+    }
 
     GhAsset asset;
-    if (!def.downloads_json_url.empty()) {
+    if (!def.direct_url.empty()) {
+#if defined(__APPLE__)
+        if (!def.has_macos_build) { out_error = Tr("nenhum build macOS na release deste port", "no macOS build in this port's release"); return false; }
+#elif !defined(_WIN32)
+        if (!def.has_linux_build) { out_error = Tr("nenhum build Linux na release deste port", "no Linux build in this port's release"); return false; }
+#endif
+        asset.url = def.direct_url;
+        size_t slash = def.direct_url.find_last_of('/');
+        asset.name = (slash != std::string::npos) ? def.direct_url.substr(slash + 1) : (def.id + ".zip");
+    } else if (!def.downloads_json_url.empty()) {
         std::string feed;
         if (!UpdaterHttpGetString(def.downloads_json_url, feed)) {
             out_error = Tr("falha ao consultar o servidor do port", "could not reach the port's server");
@@ -1094,6 +1108,9 @@ bool PortIsInstalled(const std::string& port_id) {
     return !ResolvePortExe(FindPortDef(port_id), dir).empty();
 }
 
+// Forward declaration for R4Remix helper defined alongside SetupBlackGame below.
+static bool SetupR4RemixGame(const PortDefinition& def, const std::string& port_dir, std::string& out_error);
+
 bool PortAutoSetupRom(const std::string& port_id) {
     const PortDefinition* def = FindPortDef(port_id);
     if (!def || !def->needs_rom || (def->rom_keywords.empty() && def->iso_keywords.empty())) return false;
@@ -1102,6 +1119,11 @@ bool PortAutoSetupRom(const std::string& port_id) {
     if (target_dir.empty()) target_dir = "ports/" + port_id;
     std::error_code ec;
     fs::create_directories(target_dir, ec);
+
+    if (port_id == "R4Remix") {
+        std::string err;
+        return SetupR4RemixGame(*def, target_dir, err);
+    }
 
     // Special case: Castlevania: Symphony of the Night (SymphonyRecomp)
     // Links or copies the user's PSX disc image (.chd, .cue, .iso, .bin) from
@@ -1727,6 +1749,150 @@ static bool SetupBlackGame(const PortDefinition& def, const std::string& port_di
     return true;
 }
 
+// R4: Ridge Racer Type 4 (R4 Remix) helper: r4r.exe expects the user's USA
+// SLUS-00797 .cue + .bin files directly in the port root next to r4r.exe.
+static bool LinkOrCopyPortAsset(const fs::path& src, const fs::path& dst, std::error_code& ec) {
+    ec.clear();
+    if (fs::exists(dst, ec)) return true;
+    fs::create_hard_link(src, dst, ec);
+    if (!ec) return true;
+    ec.clear();
+    fs::create_symlink(src, dst, ec);
+    if (!ec) return true;
+    ec.clear();
+    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    return !ec;
+}
+
+static bool SetupR4RemixGame(const PortDefinition& def, const std::string& port_dir, std::string& out_error) {
+    if (port_dir.empty()) {
+        out_error = Tr("diretorio do port invalido", "invalid port folder");
+        return false;
+    }
+    fs::path pdir(port_dir);
+    std::error_code ec;
+    fs::create_directories(pdir, ec);
+
+    bool has_cue = false, has_bin = false;
+    if (fs::is_directory(pdir, ec)) {
+        for (const auto& e : fs::directory_iterator(pdir, ec)) {
+            if (ec || !e.is_regular_file(ec)) continue;
+            std::string ext = ToLowerStr(e.path().extension().string());
+            if (ext == ".cue") has_cue = true;
+            else if (ext == ".bin" && ToLowerStr(e.path().filename().string()) != "save.bin") has_bin = true;
+        }
+    }
+    if (has_cue && has_bin) {
+        out_error.clear();
+        return true;
+    }
+
+    // Search roms/PSX, roms/PlayStation, roms/PS1 (and app/roms/*) for a .cue
+    // matching Ridge Racer Type 4 / R4 / SLUS-00797.
+    auto matches_r4 = [](const std::string& lower_name) {
+        if (lower_name.find("slus-00797") != std::string::npos ||
+            lower_name.find("slus_007.97") != std::string::npos)
+            return true;
+        if (lower_name.find("ridge") != std::string::npos &&
+            lower_name.find("racer") != std::string::npos &&
+            lower_name.find('4') != std::string::npos)
+            return true;
+        return NameHasKeyword(lower_name, "r4", true);
+    };
+
+    std::vector<fs::path> search_roots;
+    for (const auto& d : def.iso_dirs) {
+        search_roots.push_back(fs::path("roms") / d);
+        search_roots.push_back(fs::path("app/roms") / d);
+    }
+    search_roots.push_back("roms");
+    search_roots.push_back("app/roms");
+
+    fs::path found_cue;
+    bool saw_chd_only = false;
+    for (const auto& root : search_roots) {
+        std::error_code rec;
+        if (!fs::is_directory(root, rec)) continue;
+        for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, rec), end;
+             it != end && found_cue.empty(); it.increment(rec)) {
+            if (rec) { rec.clear(); continue; }
+            if (it.depth() > 2 || !it->is_regular_file(rec)) continue;
+            std::string fname = ToLowerStr(it->path().filename().string());
+            std::string ext = ToLowerStr(it->path().extension().string());
+            if (!matches_r4(fname)) continue;
+            if (ext == ".cue") { found_cue = it->path(); break; }
+            if (ext == ".chd") saw_chd_only = true;
+        }
+        if (!found_cue.empty()) break;
+    }
+
+    if (found_cue.empty()) {
+        if (saw_chd_only) {
+            out_error = Tr("R4 REMIX EXIGE .BIN + .CUE (SLUS-00797) EM roms/PSX (CHD NAO SUPORTADO)",
+                           "R4 REMIX NEEDS .BIN + .CUE (SLUS-00797) IN roms/PSX (CHD NOT SUPPORTED)");
+        } else {
+            out_error = Tr("COLOQUE O DISCO (.BIN + .CUE) DE R4 (SLUS-00797) EM roms/PSX",
+                           "PUT YOUR R4 (SLUS-00797) .BIN + .CUE DISC IN roms/PSX");
+        }
+        return false;
+    }
+
+    fs::path cue_dir = found_cue.parent_path();
+    std::vector<fs::path> bins;
+    {
+        std::ifstream cf(found_cue);
+        std::string line;
+        while (std::getline(cf, line)) {
+            std::string llow = ToLowerStr(line);
+            size_t fpos = llow.find("file");
+            if (fpos == std::string::npos) continue;
+            size_t q1 = line.find('"', fpos);
+            size_t q2 = (q1 == std::string::npos) ? std::string::npos : line.find('"', q1 + 1);
+            if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
+                fs::path rel_bin = fs::path(line.substr(q1 + 1, q2 - q1 - 1)).filename();
+                fs::path cand = cue_dir / rel_bin;
+                if (fs::is_regular_file(cand, ec)) bins.push_back(cand);
+            }
+        }
+    }
+    if (bins.empty()) {
+        fs::path stem_bin = cue_dir / (found_cue.stem().string() + ".bin");
+        if (fs::is_regular_file(stem_bin, ec)) bins.push_back(stem_bin);
+    }
+    if (bins.empty()) {
+        out_error = Tr("ARQUIVO .BIN REFERENCIADO PELO .CUE DE R4 NAO ENCONTRADO",
+                       ".BIN FILE REFERENCED BY R4 .CUE NOT FOUND");
+        return false;
+    }
+
+    if (!LinkOrCopyPortAsset(found_cue, pdir / found_cue.filename(), ec)) {
+        out_error = Tr("FALHA AO PREPARAR .CUE DE R4: ", "COULD NOT PREPARE R4 .CUE: ") + ec.message();
+        return false;
+    }
+    for (const auto& b : bins) {
+        if (!LinkOrCopyPortAsset(b, pdir / b.filename(), ec)) {
+            out_error = Tr("FALHA AO PREPARAR .BIN DE R4: ", "COULD NOT PREPARE R4 .BIN: ") + ec.message();
+            return false;
+        }
+    }
+    out_error.clear();
+    return true;
+}
+
+static bool JanusGameExtracted(const std::string& port_dir) {
+    if (port_dir.empty()) return false;
+    std::error_code ec;
+    fs::path gdir = fs::path(port_dir) / "game";
+    if (!fs::is_directory(gdir, ec)) return false;
+    for (const auto& e : fs::directory_iterator(gdir, ec)) {
+        if (ec) break;
+        std::string name = ToLowerStr(e.path().filename().string());
+        if (name == "put your disc here.txt" || name == ".keep") continue;
+        return true;
+    }
+    return false;
+}
+
 #ifdef _WIN32
 // Waits until no process with this file name is running from inside the port
 // folder. The name alone is not enough: another copy of the game installed
@@ -1931,6 +2097,32 @@ static bool LaunchResolvedExecutable(const std::string& exe_path, const PortDefi
         }
     }
 
+    // 1e2. Special helper for R4Remix: links/copies SLUS-00797 .cue + .bin next to r4r.exe.
+    if (def && def->id == "R4Remix") {
+        std::string err;
+        if (!SetupR4RemixGame(*def, ResolvePortDir(def->id), err)) {
+            CoreSetToast(err.c_str(), 360);
+            return false;
+        }
+    }
+
+    // 1e3. Special helper for JanusProject (GoldenEye 007 Wii): if game/ is not
+    // extracted yet and the user placed a Wii disc image in roms/Wii/, pass
+    // "--extract <iso>" automatically before launching (if not found in roms/Wii/,
+    // Janus-Project's own SDL3 launcher opens and asks for the disc).
+    std::string janus_extract_iso;
+    if (def && def->id == "JanusProject") {
+        std::string pdir = ResolvePortDir(def->id);
+        if (!JanusGameExtracted(pdir)) {
+            std::string iso = FindUserIso(*def, pdir);
+            if (!iso.empty()) {
+                std::error_code jec;
+                fs::path abs_iso = fs::absolute(iso, jec);
+                janus_extract_iso = jec ? iso : abs_iso.string();
+            }
+        }
+    }
+
     // 1f. Special helper for TopGearPC: ensure fullscreen is enabled in its settings
     if (def && def->id == "TopGearPC") {
 #ifdef _WIN32
@@ -2033,6 +2225,20 @@ static bool LaunchResolvedExecutable(const std::string& exe_path, const PortDefi
         }
     }
 
+    if (!janus_extract_iso.empty()) {
+        std::wstring jcmd = QuoteWinArg(wexe) + L" --extract " + QuoteWinArg(fs::path(janus_extract_iso).wstring());
+        std::vector<wchar_t> jbuf(jcmd.begin(), jcmd.end());
+        jbuf.push_back(L'\0');
+        STARTUPINFOW jsi = { sizeof(STARTUPINFOW) };
+        PROCESS_INFORMATION jpi = { 0 };
+        CoreSetToast(Tr("EXTRAINDO SEU DISCO DE GOLDENEYE 007 (WII)...", "EXTRACTING YOUR GOLDENEYE 007 (WII) DISC..."), 480);
+        if (CreateProcessW(wexe.c_str(), jbuf.data(), NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, wdir.c_str(), &jsi, &jpi)) {
+            WaitForSingleObject(jpi.hProcess, INFINITE);
+            CloseHandle(jpi.hProcess);
+            CloseHandle(jpi.hThread);
+        }
+    }
+
     // .bat/.cmd (Severed Chains among them) aren't real PE executables -
     // CreateProcessW can't run one as lpApplicationName directly, it has to
     // go through cmd.exe /c. lpCommandLine must be a writable buffer per the
@@ -2124,6 +2330,27 @@ static bool LaunchResolvedExecutable(const std::string& exe_path, const PortDefi
     std::string sdir = abs_dir.string();
 
     chmod(sexe.c_str(), 0755);
+
+    if (!janus_extract_iso.empty()) {
+        CoreSetToast(Tr("EXTRAINDO SEU DISCO DE GOLDENEYE 007 (WII)...", "EXTRACTING YOUR GOLDENEYE 007 (WII) DISC..."), 480);
+        pid_t jpid = fork();
+        if (jpid == 0) {
+            if (chdir(sdir.c_str()) != 0) {}
+            const char* opt_ext = "--extract";
+            char* const jargv[] = {
+                const_cast<char*>(sexe.c_str()),
+                const_cast<char*>(opt_ext),
+                const_cast<char*>(janus_extract_iso.c_str()),
+                nullptr
+            };
+            execv(sexe.c_str(), jargv);
+            _exit(127);
+        } else if (jpid > 0) {
+            int jst = 0;
+            while (waitpid(jpid, &jst, 0) == -1 && errno == EINTR) {}
+        }
+    }
+
     std::error_code ec;
     std::string rom_arg;
     for (const auto& f : fs::directory_iterator(abs_dir, ec)) {

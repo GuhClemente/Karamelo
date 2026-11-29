@@ -288,7 +288,8 @@ static std::string Sha256File(const std::string& path)
 
 // WinHTTP Helper
 static bool HttpFetchData(const std::string& url, std::string* out_str, std::vector<uint8_t>* out_bin,
-                          size_t* total_size_out, size_t known_total_size, bool track_progress)
+                          size_t* total_size_out, size_t known_total_size, bool track_progress,
+                          const std::string* dest_path_override = NULL)
 {
 	wchar_t wurl[2048];
 	if (MultiByteToWideChar(CP_UTF8, 0, url.c_str(), -1, wurl, 2048) <= 0)
@@ -357,27 +358,41 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 
 				if (status_code == 200)
 				{
-					DWORD content_len = 0, clen_size = sizeof(content_len);
-					if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
-						WINHTTP_HEADER_NAME_BY_INDEX, &content_len, &clen_size, WINHTTP_NO_HEADER_INDEX))
+					size_t header_content_len = 0;
+					wchar_t clen_str[64] = { 0 };
+					DWORD clen_size = sizeof(clen_str);
+					if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH,
+						WINHTTP_HEADER_NAME_BY_INDEX, clen_str, &clen_size, WINHTTP_NO_HEADER_INDEX))
 					{
-						if (total_size_out) *total_size_out = content_len;
+						unsigned long long parsed_len = _wcstoui64(clen_str, NULL, 10);
+						if (parsed_len > 0)
+						{
+							header_content_len = (size_t)parsed_len;
+							if (total_size_out) *total_size_out = header_content_len;
+						}
 					}
 					else if (known_total_size > 0 && total_size_out)
 					{
 						*total_size_out = known_total_size;
 					}
 
-					size_t expected_total = total_size_out ? *total_size_out : known_total_size;
+					size_t expected_total = header_content_len > 0 ? header_content_len
+					                                               : (total_size_out ? *total_size_out : known_total_size);
 					size_t downloaded = 0;
 
 					FILE* dest_file = NULL;
 					std::string temp_new_path;
-					bool need_dest_file = (out_bin == NULL && out_str == NULL && track_progress);
+					bool need_dest_file = (dest_path_override != NULL) ||
+					                      (out_bin == NULL && out_str == NULL && track_progress);
 					if (need_dest_file)
 					{
-						temp_new_path = GetExecutableDirectory() + "\\Karamelo.new";
-						dest_file = fopen(temp_new_path.c_str(), "wb");
+						temp_new_path = dest_path_override ? *dest_path_override
+						                                   : (GetExecutableDirectory() + "\\Karamelo.new");
+						wchar_t wdest[2048] = { 0 };
+						if (MultiByteToWideChar(CP_UTF8, 0, temp_new_path.c_str(), -1, wdest, 2048) > 0)
+							dest_file = _wfopen(wdest, L"wb");
+						else
+							dest_file = fopen(temp_new_path.c_str(), "wb");
 						if (!dest_file)
 						{
 							// Nothing to write the download into (read-only install
@@ -445,7 +460,7 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 						// size is known, so a partial file can't be applied as if
 						// it were the complete update.
 						bool size_ok = (expected_total > 0) ? (downloaded >= expected_total)
-						                                     : (downloaded > 1024);
+						                                     : (dest_path_override ? (downloaded > 0) : (downloaded > 1024));
 						if (read_ok && size_ok)
 						{
 							success = true;
@@ -524,7 +539,7 @@ static bool CurlToFile(const std::string& url, const std::string& dest_path, siz
 	if (ok && stat(dest_path.c_str(), &st) == 0)
 	{
 		size_t got = (size_t)st.st_size;
-		if (expected_size > 0 ? got == expected_size : got > 1024) return true;
+		if (expected_size > 0 ? got == expected_size : got > 0) return true;
 	}
 	remove(dest_path.c_str());
 	return false;
@@ -565,7 +580,8 @@ static std::string Sha256File(const std::string& path)
 }
 
 static bool HttpFetchData(const std::string& url, std::string* out_str, std::vector<uint8_t>* out_bin,
-                          size_t* total_size_out, size_t known_total_size, bool track_progress)
+                          size_t* total_size_out, size_t known_total_size, bool track_progress,
+                          const std::string* dest_path_override = NULL)
 {
 	(void)known_total_size;
 	(void)track_progress;
@@ -614,15 +630,12 @@ bool UpdaterHttpGetString(const std::string& url, std::string& out_body)
 
 bool UpdaterHttpDownloadToFile(const std::string& url, const std::string& dest_path)
 {
-	std::vector<uint8_t> data;
-	if (!HttpFetchData(url, NULL, &data, NULL, 0, false) || data.empty())
-		return false;
-
-	FILE* f = fopen(dest_path.c_str(), "wb");
-	if (!f) return false;
-	size_t written = fwrite(data.data(), 1, data.size(), f);
-	fclose(f);
-	return written == data.size();
+#ifdef _WIN32
+	size_t total_size = 0;
+	return HttpFetchData(url, NULL, NULL, &total_size, 0, false, &dest_path);
+#else
+	return CurlToFile(url, dest_path, 0);
+#endif
 }
 
 // Background Worker Thread

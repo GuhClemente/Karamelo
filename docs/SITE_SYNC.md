@@ -2938,7 +2938,7 @@ Tudo abaixo reflete o código real do repositório `Karamelo Linux` na versão *
   1. **Edição Oficial Console (Já publicada em `/downloads/os/`)**: `karamelo-os-<versão>-x86_64.iso` (~2,29 GiB / ~2,46 GB).
   2. **Edição Creator / Stream (Opcional, quando `os_stream_iso_url` estiver presente no `version.json`)**: `karamelo-os-stream-<versão>-x86_64.iso` — igualmente **100% limpa e legal** (zero ROMs comerciais e zero BIOS proprietárias). **Regra de UI**: só exibir botão de download da edição Stream no site quando o campo `os_stream_iso_url` existir no `version.json` ao vivo (ou exibir como card informativo *"Edição Stream — em breve / opcional via código-fonte"* enquanto não publicada).
 - **Trava de Segurança no Deploy/Upload**: a ISO oficial é publicada pelo `Karamelo Linux/deploy_os.bat` no subdiretório dedicado `/data/downloads/os/` do servidor (`https://karamelo-emu.com/downloads/os/karamelo-os-<versão>-x86_64.iso`), que aceita **somente** o padrão `karamelo-os-<versão>-x86_64.iso` e bloqueia qualquer arquivo com `full` no nome ou tamanho acima de `4 GB`. Nunca mencione ou sugira downloads com jogos ou BIOS incluídos.
-- **Mantenha as contagens oficiais do `include/app_info.h`**: publique **"37 sistemas"** e **"42 motores de emulação"** (mais os ports de PC da versão vigente: **66 ports nativos no Linux**). Não escreva "38 sistemas" no texto de marketing do site: a partição `STORAGE` cria 38 subpastas em `roms/` apenas porque `Genesis` e `MegaCD` ficam em pastas separadas para organização de arquivos, mas no menu do Karamelo continuam sendo os 37 sistemas oficiais.
+- **Mantenha as contagens oficiais do `include/app_info.h`**: publique **"37 sistemas"** e **"42 motores de emulação"** (mais os ports de PC da versão vigente: **68 ports nativos no Linux**). Não escreva "38 sistemas" no texto de marketing do site: a partição `STORAGE` cria 38 subpastas em `roms/` apenas porque `Genesis` e `MegaCD` ficam em pastas separadas para organização de arquivos, mas no menu do Karamelo continuam sendo os 37 sistemas oficiais.
 
 ### 76.2 Posicionamento — O que dizer em uma frase
 
@@ -2998,7 +2998,7 @@ Tudo abaixo reflete o código real do repositório `Karamelo Linux` na versão *
 | Perfil de Máquina | Exemplos | O que esperar |
 |---|---|---|
 | **Mini-PCs Compactos de Sala** | Intel N95 / N100 / N200, Core i3-N305 | Silenciosos, baixo consumo, 1080p/4K na TV; 8-bit, 16-bit, Arcade, PS1, N64, Saturn, Dreamcast e PSP a 60 FPS. |
-| **Mini-PCs Ryzen & Portáteis x86** | Ryzen 5 5500U / 5600G / 7840U, Steam Deck, ROG Ally | Todos os 37 sistemas (incluindo PS2, GameCube e 3DS) e os 66 ports nativos de Linux com upscaling FSR. |
+| **Mini-PCs Ryzen & Portáteis x86** | Ryzen 5 5500U / 5600G / 7840U, Steam Deck, ROG Ally | Todos os 37 sistemas (incluindo PS2, GameCube e 3DS) e os 68 ports nativos de Linux com upscaling FSR. |
 | **PCs e Notebooks Antigos Reaproveitados** | Core i3/i5/i7 (3ª a 9ª geração), notebooks Intel HD / NVIDIA híbridos | Reaproveita aquele notebook com tela trincada ou PC parado ligado via HDMI na TV (use a opção *X11 / GPU Legada* em placas pré-Vulkan). |
 
 ### 76.6 Edição Opcional para Criadores: `Karamelo OS — Creator / Stream Edition`
@@ -3039,5 +3039,27 @@ Para quem grava vídeos, faz lives ou edita direto no próprio aparelho, o repos
    - Incluir `${baseUrl}/karamelo-os` em `app/sitemap.js` (usando `...at("/karamelo-os")` alimentado pelo histórico real do Git via `scripts/sitemap-lastmod.mjs` — nunca data falsa).
    - Ativos de imagem da página em formato **`.webp` otimizado** dentro de `public/karamelo-os/` (ex.: captura real do menu/loading CRT âmbar 1080p, diagrama de partições `KARAMELO_OS` + `STORAGE`, Web Studio no celular).
    - Rodar `npm test` e `npm run build` no `Karamelo Site` ao implementar a rota.
+
+---
+
+## 77. Catálogo de PC Ports & Recompilados v19 — 110 Ports (28/11/2026)
+
+Contagens atualizadas: **37 sistemas, 42 motores; 110 ports — 110 Windows 🪟, 68 Linux 🐧, 47 macOS 🍎**.
+
+Três novos ports nativos adicionados ao catálogo (`catalog_version: 19`):
+
+- **GoldenEye 007 (Wii — Janus-Project)** (`Coockie1173/Janus-Project` — 🪟🐧):
+  - Recompilação estática nativa para PC de *GoldenEye 007* de Nintendo Wii (Eurocom / Activision, 2010, `SJBE52` NTSC-U) sobre `wiikit` e SDL3 (licença MPL-2.0).
+  - Suporta Windows x64 e Linux x86_64, taxa de quadros destravada até 275 FPS, FOV ajustável, widescreen, mouse/teclado, modpacks e multiplayer online comunitário.
+  - Se o jogador tiver o disco em `roms/Wii/` (`.rvz`, `.iso`, `.wbfs` ou `.wia`), o Karamelo extrai automaticamente com `--extract` antes de abrir em tela cheia.
+- **Shadow of the Colossus** (`GenissonEmilio/ShadowOfTheColossusPC` — 🪟🐧):
+  - Recompilação estática nativa para PC de *Shadow of the Colossus* de PlayStation 2 (`SCUS-97472` USA / `SCES-53326` PAL) sobre Celosia / PS2Recomp por Genisson Emilio (licença GPL-3.0).
+  - Suporta Windows x64 e Linux x86_64 com compilador Clang autossuficiente já embutido no pacote, widescreen, FSR 1 e suporte integrado offline à tradução PT-BR.
+- **R4: Ridge Racer Type 4 (R4 Remix)** (`i5han/R4-remix` — 🪟):
+  - Port nativo de PC para Windows x64 (DirectX 12) de *R4: Ridge Racer Type 4* de PlayStation (`SLUS-00797` USA), licença CC BY-NC-SA 4.0.
+  - Três modos gráficos alternáveis em tempo real (*Original*, *Clean* e *Remaster* com Path Tracing + DLSS), widescreen/ultrawide, taxa de quadros destravada e controles XInput, DualShock 4 e DualSense.
+  - Baixado em streaming direto para o disco via `direct_url` HTTPS (pacote > 2 GB hospedado em `downloads.psxremix.dev`), com vinculação automática dos arquivos `.cue` + `.bin` do jogador de `roms/PSX/` ao lado de `r4r.exe`.
+
+*(Nota: Silent Hill — `SlickAmogus/silent-hill-decomp` — já integra o catálogo com builds Windows, Linux e macOS 🪟🐧🍎.)*
 
 ---

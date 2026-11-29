@@ -95,8 +95,12 @@ TEST_CASE(PortCatalogRejectsUnsafeEntries)
 	// Paths inside the port folder only.
 	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"exe_relpath\":\"..\\\\evil.exe\"}]}", cat, err));
 	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"exe_relpath\":\"C:\\\\evil.exe\"}]}", cat, err));
-	// A custom download feed must be HTTPS.
+	// A custom download feed or direct URL must be HTTPS.
 	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"downloads_json_url\":\"http://x\"}]}", cat, err));
+	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"direct_url\":\"http://x/a.zip\"}]}", cat, err));
+	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"direct_url\":\"https://x/bad url.zip\"}]}", cat, err));
+	ASSERT_TRUE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"direct_url\":\"https://x/ok.zip\"}]}", cat, err));
+	ASSERT_STR_EQ(cat.ports[0].direct_url.c_str(), "https://x/ok.zip");
 	// Wrong type.
 	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"needs_rom\":\"yes\"}]}", cat, err));
 	// Unknown fields are fine (a newer catalog read by an older app).
