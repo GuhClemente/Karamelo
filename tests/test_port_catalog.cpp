@@ -188,3 +188,28 @@ TEST_CASE(PortCatalogNeedsRomHasKeywords)
 		ASSERT_TRUE(found);
 	}
 }
+
+// Every port names the console it came from: the Ports menu groups by it, and
+// one without lands under "Outros" where nobody looks for it.
+TEST_CASE(PortCatalogEveryPortHasOrigin)
+{
+	PortCatalog cat;
+	std::string err;
+	ASSERT_TRUE(PortCatalogParse(PortCatalogEmbeddedJson(), cat, err));
+	for (const auto& d : cat.ports)
+	{
+		if (d.origin.empty()) printf("    sem origin: %s\n", d.id.c_str());
+		ASSERT_TRUE(!d.origin.empty());
+	}
+}
+
+TEST_CASE(PortCatalogOriginIsAShortCode)
+{
+	PortCatalog cat;
+	std::string err;
+	ASSERT_TRUE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"origin\":\"n64\"}]}", cat, err));
+	ASSERT_STR_EQ(cat.ports[0].origin.c_str(), "n64");
+	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"origin\":\"N64\"}]}", cat, err));
+	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"origin\":\"../x\"}]}", cat, err));
+	ASSERT_FALSE(PortCatalogParse("{\"catalog_version\":1,\"ports\":[{\"id\":\"A\",\"display_name\":\"a\",\"origin\":\"averyveryverylongcode\"}]}", cat, err));
+}

@@ -185,6 +185,7 @@ bool PortCatalogParse(const std::string& json, PortCatalog& out, std::string& er
             !GetBool(e, "iso_keywords_whole_word", d.iso_keywords_whole_word, error, where) ||
             !GetString(e, "psp_game_dir", d.psp_game_dir, error, where) ||
             !GetString(e, "release_tag", d.release_tag, error, where) ||
+            !GetString(e, "origin", d.origin, error, where) ||
             !GetHashes(e, "asset_sha256", d.asset_sha256, error, where) ||
             !GetString(e, "setup_relpath", d.setup_relpath, error, where) ||
             !GetList(e, "setup_args", d.setup_args, error, where) ||
@@ -194,6 +195,12 @@ bool PortCatalogParse(const std::string& json, PortCatalog& out, std::string& er
             return false;
 
         if (!IdIsSafe(d.id)) { error = where + ": id ausente ou com caracteres invalidos"; return false; }
+        // A short lowercase code - it names a menu group, nothing more.
+        if (d.origin.size() > 12 ||
+            d.origin.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789") != std::string::npos) {
+            error = where + ": origin invalido (use o codigo do console, ex.: n64, ps1, gc)";
+            return false;
+        }
         if (d.display_name.empty()) { error = where + ": display_name ausente"; return false; }
         if (!seen.insert(d.id).second) { error = where + ": id duplicado"; return false; }
         if (!RelPathIsSafe(d.exe_relpath) || !RelPathIsSafe(d.console_log_relpath) ||
@@ -261,6 +268,7 @@ std::string PortCatalogToJson(const PortCatalog& catalog)
         bool first = true;
         PutString(o, first, "id", d.id);
         PutString(o, first, "display_name", d.display_name);
+        PutString(o, first, "origin", d.origin);
         PutString(o, first, "repo", d.repo);
         PutString(o, first, "exe_hint", d.exe_hint);
         PutBool(o, first, "needs_rom", d.needs_rom, false);

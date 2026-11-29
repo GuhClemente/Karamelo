@@ -28,6 +28,10 @@
 struct PortDefinition {
     std::string id;
     std::string display_name;
+    // Console the game came from, as RecompLauncher's catalog names it
+    // ("n64", "ps1", "ps2", "gc", "snes", "x360", "arcade", "pc", ...). The
+    // Ports menu groups the list by it; empty lands under "Outros".
+    std::string origin;
     std::string repo;        // "owner/repo" on GitHub; empty = not auto-installable
     std::string exe_hint;    // expected exe filename, best-effort only
     bool needs_rom = false;

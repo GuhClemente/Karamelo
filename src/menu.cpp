@@ -3310,6 +3310,141 @@ void PopulateRecentMenu() {
 }
 
 static const int kActionPortItem = 1400;
+static const int kActionPortGroupBase = 1450;   // + index into s_port_group_keys
+
+// Ports & Recomp is grouped by the console each game came from
+// (PortDefinition::origin): "ports" lists the groups, "ports/<origin>" one
+// console's games, "ports/*all" every game A-Z and "ports/*new" the latest
+// additions. Virtual folders, so going back, favorites and the remembered
+// row of each list work as they do for ROM folders.
+struct PortOrigin { const char *code, *pt, *en; };
+// The main menu's order: Nintendo, Sega, NEC, Sony, Microsoft, arcade, PC.
+static const PortOrigin kPortOrigins[] = {
+  {"nes", "NES / Famicom", "NES / Famicom"},
+  {"snes", "SNES / Super Famicom", "SNES / Super Famicom"},
+  {"n64", "Nintendo 64", "Nintendo 64"},
+  {"gc", "GameCube", "GameCube"},
+  {"wii", "Wii", "Wii"},
+  {"wiiu", "Wii U", "Wii U"},
+  {"switch", "Nintendo Switch", "Nintendo Switch"},
+  {"gb", "Game Boy", "Game Boy"},
+  {"gbc", "Game Boy Color", "Game Boy Color"},
+  {"gba", "Game Boy Advance", "Game Boy Advance"},
+  {"ds", "Nintendo DS", "Nintendo DS"},
+  {"3ds", "Nintendo 3DS", "Nintendo 3DS"},
+  {"sms", "Master System", "Master System"},
+  {"genesis", "Mega Drive", "Genesis"},
+  {"s32x", "Sega 32X", "Sega 32X"},
+  {"saturn", "Saturn", "Saturn"},
+  {"dc", "Dreamcast", "Dreamcast"},
+  {"gg", "Game Gear", "Game Gear"},
+  {"pce", "TurboGrafx 16 / PCE", "TurboGrafx 16 / PCE"},
+  {"ps1", "PlayStation 1", "PlayStation 1"},
+  {"ps2", "PlayStation 2", "PlayStation 2"},
+  {"ps3", "PlayStation 3", "PlayStation 3"},
+  {"ps4", "PlayStation 4", "PlayStation 4"},
+  {"psp", "PlayStation Portable", "PlayStation Portable"},
+  {"vita", "PS Vita", "PS Vita"},
+  {"xbox", "Xbox", "Xbox"},
+  {"x360", "Xbox 360", "Xbox 360"},
+  {"arcade", "Arcade", "Arcade"},
+  {"pc", "PC (DOS / Windows)", "PC (DOS / Windows)"},
+};
+static const int kPortsNewCount = 10;
+static std::vector<std::string> s_port_group_keys;   // row -> group key, for the "ports" list
+
+static bool IsPortsDir(const std::string &dir) {
+  return dir == "ports" || dir.rfind("ports/", 0) == 0;
+}
+
+static const char *PortOriginName(const std::string &code) {
+  for (const auto &o : kPortOrigins)
+    if (code == o.code)
+      return Tr(o.pt, o.en);
+  return Tr("Outros", "Other");
+}
+
+static int PortOriginRank(const std::string &code) {
+  int i = 0;
+  for (const auto &o : kPortOrigins) {
+    if (code == o.code)
+      return i;
+    i++;
+  }
+  return i;   // "Outros" last
+}
+
+// One console's games (or all of them, or the newest), favorites first, then A-Z.
+static void PopulatePortsList(const std::string &key) {
+  auto plist = PortGetAvailableList();
+  std::vector<PortGameInfo> games;
+  if (key == "*new") {
+    // The catalog keeps entries in the order they were added: newest last.
+    for (int i = (int)plist.size() - 1; i >= 0 && (int)games.size() < kPortsNewCount; i--)
+      games.push_back(plist[i]);
+  } else {
+    for (const auto &g : plist)
+      if (key == "*all" || g.origin == key || (key == "*other" && PortOriginRank(g.origin) >= (int)(sizeof(kPortOrigins) / sizeof(kPortOrigins[0]))))
+        games.push_back(g);
+    auto lower = [](std::string x) {
+      std::transform(x.begin(), x.end(), x.begin(), ::tolower);
+      return x;
+    };
+    std::stable_sort(games.begin(), games.end(), [&](const PortGameInfo &a, const PortGameInfo &b) {
+      const bool fa = MenuIsFavorite("port:" + a.id), fb = MenuIsFavorite("port:" + b.id);
+      if (fa != fb)
+        return fa;
+      return lower(a.name) < lower(b.name);
+    });
+  }
+
+  current_title = key == "*all" ? Tr("Ports - Todos", "Ports - All")
+                : key == "*new" ? Tr("Ports - Novos", "Ports - New")
+                : key == "*other" ? Tr("Ports - Outros", "Ports - Other")
+                                  : std::string("Ports - ") + PortOriginName(key);
+  items.push_back({"<..>", "", true, false, 0});
+  for (const auto &g : games) {
+    std::string disp = MenuIsFavorite("port:" + g.id) ? "* " + g.name : g.name;
+    items.push_back({disp, "", false, true, kActionPortItem});
+  }
+  if (games.empty())
+    items.push_back({Tr("[Nenhum Port Encontrado]", "[No Ports Found]"), "", false, false, 0});
+  items.push_back({" ", "", false, false, 0});
+  items.push_back({std::string("< ") + Tr("Voltar", "Back"), "", false, true, 999});
+}
+
+// The "ports" list: everything, the newest, then one row per console that has
+// games on this OS, in the main menu's order, each with its count.
+static void PopulatePortsGroups() {
+  auto plist = PortGetAvailableList();
+  current_title = "Ports & Recomp";
+  s_port_group_keys.clear();
+  items.push_back({"<..>", "", true, false, 0});
+  auto add = [](const std::string &label, int count, const std::string &key) {
+    char n[16];
+    snprintf(n, sizeof(n), "%d", count);
+    items.push_back({label, n, true, true, kActionPortGroupBase + (int)s_port_group_keys.size()});
+    s_port_group_keys.push_back(key);
+  };
+  add(Tr("Todos (A-Z)", "All (A-Z)"), (int)plist.size(), "*all");
+  add(Tr("Novos", "New"), ((int)plist.size() < kPortsNewCount ? (int)plist.size() : kPortsNewCount), "*new");
+  items.push_back({" ", "", false, false, 0});
+
+  std::map<std::string, int> counts;
+  for (const auto &g : plist)
+    counts[PortOriginRank(g.origin) < (int)(sizeof(kPortOrigins) / sizeof(kPortOrigins[0])) ? g.origin : "*other"]++;
+  std::vector<std::pair<int, std::string>> order;
+  for (const auto &c : counts)
+    order.push_back({c.first == "*other" ? 1000 : PortOriginRank(c.first), c.first});
+  std::sort(order.begin(), order.end());
+  for (const auto &o : order)
+    add(o.second == "*other" ? Tr("Outros", "Other") : PortOriginName(o.second), counts[o.second], o.second);
+
+  if (plist.empty())
+    items.push_back({Tr("[Nenhum Port Encontrado]", "[No Ports Found]"), "", false, false, 0});
+  items.push_back({" ", "", false, false, 0});
+  items.push_back({std::string("< ") + Tr("Voltar", "Back"), "", false, true, 999});
+}
 
 static bool IsNonGameFile(const std::string& fn, const fs::path& p) {
   if (fn == "cache" || fn == "config" || fn == "scripts" ||
@@ -3343,24 +3478,19 @@ void PopulateBrowse(const std::string &dirpath) {
   current_dir = dirpath;
 
   if (dirpath == "ports" || lower_dir == "ports") {
-    current_title = "Ports & Recomp";
-    items.push_back({"<..>", "", true, false, 0});
-    auto plist = PortGetAvailableList();
-    for (const auto& p : plist) {
-      std::string disp = p.name;
-      if (MenuIsFavorite("port:" + p.id)) {
-        disp = "* " + p.name;
-      }
-      items.push_back({disp, "", false, true, kActionPortItem});
-    }
-    if (plist.empty()) {
-      items.push_back({Tr("[Nenhum Port Encontrado]", "[No Ports Found]"), "", false, false, 0});
-    }
-    items.push_back({" ", "", false, false, 0});
-    items.push_back({std::string("< ") + Tr("Voltar", "Back"), "", false, true, 999});
+    PopulatePortsGroups();
+    OsdSetSize((int)items.size());
+    selected_idx = 1;   // "Todos (A-Z)"
+    scroll_top = 0;
+    RestoreBrowseRow(dirpath);
+    return;
+  }
+  if (IsPortsDir(dirpath)) {
+    PopulatePortsList(dirpath.substr(6));   // after "ports/"
     OsdSetSize((int)items.size());
     SelectByAction(kActionPortItem, 1);
     scroll_top = 0;
+    RestoreBrowseRow(dirpath);
     return;
   }
 
@@ -3542,6 +3672,14 @@ void PopulateBrowse(const std::string &dirpath) {
 
 // Going up one level in the browser. Both the "<..>" row and Escape land here.
 static void BrowseGoUp() {
+  if (current_dir.rfind("ports/", 0) == 0) {
+    const std::string key = current_dir.substr(6);
+    PopulateBrowse("ports");
+    for (size_t i = 0; i < s_port_group_keys.size(); i++)
+      if (s_port_group_keys[i] == key)
+        SelectByAction(kActionPortGroupBase + (int)i, 1);
+    return;
+  }
   fs::path p(current_dir);
   std::string parent = p.parent_path().string();
 
@@ -6369,7 +6507,10 @@ static void MenuProcessKeyImpl(MenuKey key) {
     } else if (current_state == STATE_BROWSE) {
       if (item.label == "<..>" || item.action_id == 999) {
         BrowseGoUp();
-      } else if (current_dir == "ports") {
+      } else if (current_dir == "ports" && item.action_id >= kActionPortGroupBase &&
+                 item.action_id < kActionPortGroupBase + (int)s_port_group_keys.size()) {
+        PopulateBrowse("ports/" + s_port_group_keys[item.action_id - kActionPortGroupBase]);
+      } else if (IsPortsDir(current_dir)) {
         auto plist = PortGetAvailableList();
         std::string raw_lbl = item.label;
         if (raw_lbl.rfind("* ", 0) == 0) raw_lbl = raw_lbl.substr(2);
@@ -6415,7 +6556,7 @@ static void MenuProcessKeyImpl(MenuKey key) {
       if (selected_idx >= 0 && selected_idx < (int)items.size()) {
         const auto &it = items[selected_idx];
         if (it.label != "<..>" && it.action_id != 999 && it.label != " " && !it.is_folder) {
-          if (current_dir == "ports") {
+          if (IsPortsDir(current_dir)) {
             std::string raw_lbl = it.label;
             if (raw_lbl.rfind("* ", 0) == 0) raw_lbl = raw_lbl.substr(2);
             auto plist = PortGetAvailableList();

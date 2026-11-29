@@ -22,7 +22,13 @@ corrompido ou antigo é ignorado e o app segue com o embutido.
    `include/port_catalog.h` (`struct PortDefinition`). Os obrigatórios são `id`
    (vira a pasta `ports/<id>/`; só letras, números, `_` e `-`) e
    `display_name`. Os demais são opcionais e só aparecem quando diferem do
-   padrão.
+   padrão, mas **todo port deve ter `origin`**: o console de onde o jogo veio,
+   com o mesmo código do catálogo do RecompLauncher (`n64`, `snes`, `gc`,
+   `wii`, `ps1`, `ps2`, `psp`, `xbox`, `x360`, `genesis`, `arcade`, `pc`...).
+   O menu de Ports agrupa a lista por ele (Ports & Recomp > Nintendo 64...), e
+   o teste `PortCatalogEveryPortHasOrigin` reprova o build sem ele. O
+   `tools/recomp_feed_scan.py` já mostra o código de cada candidato (é o
+   título de cada seção do relatório).
 2. **Aumente `catalog_version`** em 1. Sem isso, quem já tem o app não troca
    para o catálogo novo.
 3. Atualize as contagens em `CREDITS.md` (tabela e a linha
