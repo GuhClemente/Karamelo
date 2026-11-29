@@ -74,7 +74,7 @@ Leia de lá. Valores em 09/09/2026:
 | `APP_SYSTEM_COUNT` | 37 | "37 sistemas" |
 | `APP_CORE_ENGINES` | 42 | "42 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
 | `APP_CORE_FILES` | 43 | **não publique** — é contagem de arquivos, não de emuladores |
-| `APP_VERSION` | 0.985 | prefira ler do `version.json` (seção 3) |
+| `APP_VERSION` | 0.987 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
 porque `n64_parallel.dll` e `n64.dll` são o mesmo arquivo sob dois nomes.
@@ -2847,8 +2847,6 @@ Novidades para o jogador:
 - **Turbo do Controle e Atalho do Menu**:
   - Controles com turbo próprio (como o 8BitDo M30: segure o botão e aperte a estrela) funcionam normalmente. O botão Home só abre o menu quando é apertado **sozinho**; apertado junto com outro botão, o Karamelo ignora.
   - Ao usar um botão com turbo, aparece na tela **"TURBO A: LIGADO"**, e ao segurá-lo firme depois de desligar o turbo, **"TURBO A: DESLIGADO"**. Com o controle de 6 botões calibrado, o nome é o do próprio controle (A, B, C, X, Y, Z). O turbo é do controle; o Karamelo só percebe e avisa.
-- **Nintendo DS em alta resolução (OpenGL)**: com o "OpenGL Renderer" ligado nas Opções do Core, o 3D do DS passa a ser desenhado na resolução escolhida (até 8x), bem mais nítido. Antes a tela ficava preta com o som tocando. Funciona também com as duas telas lado a lado em resoluções altas (antes cortava a da direita), e a resolução pode ser trocada com o jogo rodando. Acima de 6x com as duas telas, a imagem é reduzida inteira na placa de vídeo para caber, o que ainda deixa o 7x e o 8x mais lisos que o 6x.
-- **Opções do core que pedem reinício**: opções marcadas "(Restart)" pelo próprio core (como o OpenGL do NDS) agora avisam na tela e são aplicadas ao fechar o menu: o jogo reabre sozinho e continua do mesmo ponto. Também há a linha "Reabrir p/ aplicar" nas Opções do Core.
 - **GameCube com controle de 6 botões**: os ombros L e R viram os gatilhos L e R do GameCube, e o botão Z do controle vira o Z do GameCube (antes o zoom de *Resident Evil 0* ficava nos botões C e Z).
 - **Filtro Aprofundado no Navegador de Arquivos (Limpeza Geral)**:
   - O navegador do menu OSD agora filtra automaticamente arquivos residuais e auxiliares que não são jogos executáveis: scripts (`.sh`, `.bat`, `.cmd`, `.ps1`), vídeos (`.mov`, `.mp4`, `.avi`, `.mkv`), arquivos de áudio, documentos de texto (`.nfo`, `.txt`, `.pdf`), checksums (`.sfv`, `.md5`, `.sha256`) e downloads parciais (`.torrent`, `.part`, `.crdownload`).
@@ -3063,5 +3061,20 @@ Três novos ports nativos adicionados ao catálogo (`catalog_version: 19`):
   - Baixado em streaming direto para o disco via `direct_url` HTTPS (pacote > 2 GB hospedado em `downloads.psxremix.dev`), com vinculação automática dos arquivos `.cue` + `.bin` do jogador de `roms/PSX/` ao lado de `r4r.exe`.
 
 *(Nota: Silent Hill — `SlickAmogus/silent-hill-decomp` — já integra o catálogo com builds Windows, Linux e macOS 🪟🐧🍎.)*
+
+---
+
+## 78. Versão 0.987
+
+**Estado**: pacotes de **Windows** (`Karamelo_v0.987_Win64.zip`) e **Linux** (`Karamelo_v0.987_Linux64.tar.gz`) preparados localmente em 29/11/2026; o **macOS** sai pela build do Mac. **Deploy de produção pendente ("não sobe")**: só anuncie como publicada quando o `version.json` do site disser 0.987.
+Contagens: **37 sistemas, 42 motores; 110 ports — 110 Windows 🪟, 68 Linux 🐧, 47 macOS 🍎**.
+
+Novidades para o jogador:
+
+- **Nintendo DS em Alta Resolucao**: com o "OpenGL Renderer" ligado nas Opções do Core, o 3D do DS é desenhado na resolução escolhida (até 8x), bem mais nítido. Antes a tela ficava preta com o som tocando. Funciona com as duas telas lado a lado em resoluções altas (antes cortava a da direita) e a resolução pode ser trocada com o jogo rodando. Acima de 6x com as duas telas, a imagem é reduzida inteira na placa de vídeo para caber, o que ainda deixa o 7x e o 8x mais lisos que o 6x.
+- **Opcoes que Pedem Reinicio Sem Perder o Jogo**: opções que o próprio core marca "(Restart)" (como o OpenGL do DS) avisam na tela e são aplicadas ao fechar o menu: o jogo reabre sozinho e continua exatamente do mesmo ponto. Também há a linha "Reabrir p/ aplicar" nas Opções do Core.
+- **3 Novos Ports (110 no Total)**: GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4 (seção 77).
+
+Não anuncie: as ferramentas de diagnóstico novas (opções `--opt`, `--opt-later`, `--run-seconds` e `--screenshot` do autoteste, `KARAMELO_GL_DEBUG`) são de bastidor.
 
 ---
