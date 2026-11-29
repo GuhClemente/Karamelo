@@ -78,6 +78,10 @@ static unsigned g_surface_h = 0;
 static struct retro_hw_render_callback g_hw_cb;
 static bool g_hw_active = false;
 static bool g_context_live = false;
+static bool g_reset_redeliver = false;   // see HwSetRenderCallback
+// Scaled read-back target (HwReadPixelsScaled).
+static GLuint g_down_fbo = 0, g_down_tex = 0;
+static unsigned g_down_w = 0, g_down_h = 0;
 
 static void HwLog(const char* fmt, ...)
 {
@@ -329,8 +333,10 @@ bool HwGlProbed()
 	return g_gl_probe_result > 0;
 }
 
+static unsigned long g_fb_queries = 0;   // diagnostics: how often the core asked
 static uintptr_t HwGetCurrentFramebuffer(void)
 {
+	g_fb_queries++;
 	return (uintptr_t)g_fbo;
 }
 
@@ -356,6 +362,18 @@ bool HwSetRenderCallback(struct retro_hw_render_callback* cb)
 
 	if (!HwInit()) return false;
 	if (!HwMakeCurrent()) return false;
+
+	// A core may ask again after its context is already up - melonDS does,
+	// from retro_run, once it reads its OpenGL option - and then sets its GL
+	// renderer up only in the context_reset that it expects to follow (as
+	// RetroArch reinitialises the context then). Accepting without that left
+	// melonDS running at full speed drawing nothing: a black screen. The reset
+	// is handed back before the next frame (HwRedeliverResetIfPending).
+	if (g_context_live)
+	{
+		g_reset_redeliver = true;
+		HwLog("core pediu render por hardware de novo com o contexto ativo; context_reset sera reenviado");
+	}
 
 	g_hw_cb = *cb;
 
@@ -433,6 +451,48 @@ bool HwEnsureSurface(unsigned width, unsigned height)
 	return true;
 }
 
+// KARAMELO_GL_DEBUG=1: the driver's own explanation of every GL error, in
+// karamelo.log (KHR_debug, first 40 messages). A "GL_INVALID_OPERATION and a
+// black screen" becomes the exact call and reason.
+typedef void (APIENTRY *KmGlDebugProc)(unsigned source, unsigned type, unsigned id, unsigned severity,
+                                       int length, const char* message, const void* user);
+typedef void (APIENTRY *KmGlDebugMessageCallback)(KmGlDebugProc cb, const void* user);
+static void APIENTRY HwGlDebugLog(unsigned source, unsigned type, unsigned id, unsigned severity,
+                                  int length, const char* message, const void* user)
+{
+	(void)source; (void)length; (void)user;
+	static int s_count = 0;
+	if (type == 0x8251 /* GL_DEBUG_TYPE_OTHER */ && severity == 0x826B /* NOTIFICATION */) return;
+	if (++s_count > 40) return;
+	HwLog("GL debug: tipo=0x%x id=%u sev=0x%x %s", type, id, severity, message ? message : "");
+}
+static void HwInstallGlDebug()
+{
+	static bool s_done = false;
+	const char* env = getenv("KARAMELO_GL_DEBUG");
+	if (s_done || !env || env[0] != '1') return;
+	s_done = true;
+	KmGlDebugMessageCallback cb = (KmGlDebugMessageCallback)GlProc("glDebugMessageCallback");
+	if (!cb) { HwLog("GL debug: glDebugMessageCallback indisponivel"); return; }
+	glEnable(0x92E0 /* GL_DEBUG_OUTPUT */);
+	glEnable(0x8242 /* GL_DEBUG_OUTPUT_SYNCHRONOUS */);
+	cb(HwGlDebugLog, NULL);
+	HwLog("GL debug ligado");
+}
+
+void HwGetSurfaceSize(unsigned* w, unsigned* h)
+{
+	if (w) *w = g_surface_w;
+	if (h) *h = g_surface_h;
+}
+
+void HwRedeliverResetIfPending()
+{
+	if (!g_reset_redeliver) return;
+	g_reset_redeliver = false;
+	HwContextReset();
+}
+
 void HwContextReset()
 {
 	if (!g_hw_active || !g_gl_ready) return;
@@ -440,6 +500,7 @@ void HwContextReset()
 
 	if (g_hw_cb.context_reset)
 	{
+		HwInstallGlDebug();
 		g_hw_cb.context_reset();
 		g_context_live = true;
 		HwLog("context_reset entregue ao core");
@@ -540,10 +601,14 @@ void HwContextDestroy()
 		if (g_fbo && p_glDeleteFramebuffers) { p_glDeleteFramebuffers(1, &g_fbo); g_fbo = 0; }
 		if (g_depth_rb && p_glDeleteRenderbuffers) { p_glDeleteRenderbuffers(1, &g_depth_rb); g_depth_rb = 0; }
 		if (g_color_tex) { glDeleteTextures(1, &g_color_tex); g_color_tex = 0; }
+		if (g_down_fbo && p_glDeleteFramebuffers) { p_glDeleteFramebuffers(1, &g_down_fbo); }
+		if (g_down_tex) { glDeleteTextures(1, &g_down_tex); }
 		g_surface_w = 0;
 		g_surface_h = 0;
 	}
+	g_down_fbo = 0; g_down_tex = 0; g_down_w = 0; g_down_h = 0;
 	g_context_live = false;
+	g_reset_redeliver = false;
 	g_hw_active = false;
 	memset(&g_hw_cb, 0, sizeof(g_hw_cb));
 }
@@ -562,10 +627,42 @@ bool HwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 
 	// BGRA lands as 0x00RRGGBB in a little-endian uint32, which is exactly the
 	// layout the rest of the pipeline and the DIB section expect.
+	// A core can leave a pixel-pack buffer (PBO) bound - melonDS does, for
+	// its own reads. glReadPixels then takes `dest` as an offset into that
+	// buffer, fails with GL_INVALID_OPERATION ("Invalid PBO operation") and
+	// copies nothing: a black screen while the game ran fine underneath.
+	// Unbound for our read and put back after, so the core's state is as it
+	// left it.
+	typedef void (APIENTRY *KmGlBindBuffer)(GLenum target, GLuint buffer);
+	static KmGlBindBuffer s_bind_buffer = (KmGlBindBuffer)GlProc("glBindBuffer");
+	GLint pack_pbo = 0;
+	glGetIntegerv(0x88ED /* GL_PIXEL_PACK_BUFFER_BINDING */, &pack_pbo);
+	if (pack_pbo && s_bind_buffer) s_bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
+
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
 	glReadPixels(0, 0, (GLsizei)width, (GLsizei)height,
 		GL_BGRA_EXT, GL_UNSIGNED_BYTE, dest);
+
+	if (pack_pbo && s_bind_buffer) s_bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, (GLuint)pack_pbo);
+
+	// Diagnostics for a core whose frames come back black: whether it asks
+	// for our framebuffer at all, and any GL error left pending.
+	{
+		static unsigned long s_reads = 0;
+		s_reads++;
+		if (s_reads == 60 || s_reads == 600)
+		{
+			const GLenum err = glGetError();
+			uint32_t acc = 0;
+			for (unsigned y = 0; y < height; y += 8)
+				for (unsigned x = 0; x < width; x += 8)
+					acc |= dest[(size_t)y * width + x] & 0x00FFFFFFu;
+			HwLog("diag leitura %lu: fbo=%u pedidos_fbo=%lu glError=0x%x imagem=%s pbo_do_core=%d superficie=%ux%u",
+				s_reads, (unsigned)g_fbo, g_fb_queries, (unsigned)err, acc ? "com conteudo" : "preta",
+				(int)pack_pbo, g_surface_w, g_surface_h);
+		}
+	}
 
 	// glReadPixels always returns rows starting at the bottom of the target.
 	// When the core rendered with a bottom-left origin (the GL default, and
@@ -583,4 +680,49 @@ bool HwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	}
 
 	return true;
+}
+
+// ---------------------------------------------------------------------------
+// Scaled read-back (see hw_render.h). A second framebuffer at the target size;
+// glBlitFramebuffer with GL_LINEAR does the scaling on the GPU, and the normal
+// read-back path (PBO guard, flip) then reads that one.
+
+bool HwReadPixelsScaled(uint32_t* dest, unsigned src_w, unsigned src_h, unsigned dst_w, unsigned dst_h)
+{
+	if (!g_gl_ready || !g_fbo || !dest || !dst_w || !dst_h) return false;
+	if (!HwMakeCurrent()) return false;
+	typedef void (APIENTRY *KmGlBlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
+	static KmGlBlitFramebuffer s_blit = (KmGlBlitFramebuffer)GlProc("glBlitFramebuffer");
+	if (!s_blit) return false;
+
+	if (!g_down_fbo || g_down_w != dst_w || g_down_h != dst_h)
+	{
+		if (g_down_fbo) { p_glDeleteFramebuffers(1, &g_down_fbo); g_down_fbo = 0; }
+		if (g_down_tex) { glDeleteTextures(1, &g_down_tex); g_down_tex = 0; }
+		glGenTextures(1, &g_down_tex);
+		glBindTexture(GL_TEXTURE_2D, g_down_tex);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)dst_w, (GLsizei)dst_h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		p_glGenFramebuffers(1, &g_down_fbo);
+		p_glBindFramebuffer(GL_FRAMEBUFFER, g_down_fbo);
+		p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_down_tex, 0);
+		g_down_w = dst_w;
+		g_down_h = dst_h;
+		HwLog("reducao na GPU: %ux%u -> %ux%u (imagem inteira, sem corte)", src_w, src_h, dst_w, dst_h);
+	}
+
+	p_glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, g_fbo);
+	p_glBindFramebuffer(0x8CA9 /* GL_DRAW_FRAMEBUFFER */, g_down_fbo);
+	s_blit(0, 0, (GLint)src_w, (GLint)src_h, 0, 0, (GLint)dst_w, (GLint)dst_h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+	// Read the scaled copy through the normal path, which reads g_fbo: swap
+	// it in for the read, then put the core's framebuffer back.
+	const GLuint core_fbo = g_fbo;
+	const unsigned sw = g_surface_w, sh = g_surface_h;
+	g_fbo = g_down_fbo; g_surface_w = dst_w; g_surface_h = dst_h;
+	const bool ok = HwReadPixels(dest, dst_w, dst_h);
+	g_fbo = core_fbo; g_surface_w = sw; g_surface_h = sh;
+	p_glBindFramebuffer(GL_FRAMEBUFFER, g_fbo);
+	return ok;
 }

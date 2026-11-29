@@ -2731,8 +2731,48 @@ void PopulateAudioSettings() {
 
 static int s_core_options_category = CORE_CAT_ROOT;
 
+// Core options a core marks "(Restart)" - melonDS's OpenGL renderer, JIT,
+// a console model - are read only when the game loads. Changing one in game
+// did nothing visible, and the row's label is cut before the "(Restart)", so
+// the player had no way to know. Such a change now says so, and the Core
+// Options page offers "Reabrir p/ aplicar" until the game is opened again.
+static bool s_core_restart_pending = false;
+
+static bool CoreOptionNeedsRestart(int opt_index) {
+  std::string l = CoreOptionLabel(opt_index) ? CoreOptionLabel(opt_index) : "";
+  std::transform(l.begin(), l.end(), l.begin(), ::tolower);
+  return l.find("restart") != std::string::npos || l.find("reinic") != std::string::npos ||
+         l.find("reboot") != std::string::npos;
+}
+
+static void NoteCoreOptionChanged(int opt_index) {
+  if (!CoreIsRunning() || !CoreOptionNeedsRestart(opt_index))
+    return;
+  s_core_restart_pending = true;
+  CoreSetToast(Tr("APLICA AO FECHAR O MENU (O JOGO CONTINUA)", "APPLIES WHEN THE MENU CLOSES (GAME RESUMES)"), 180);
+}
+
+// Opens the running game again with the options as they are now.
+static void ApplyPersistedCoreOptions();
+static void ApplyMsxMachineTypeOption(const std::string &core_dll, const std::string &ext);
+static bool ReopenRunningGame() {
+  const std::string rom = CoreGetActiveRomPath();
+  if (rom.empty())
+    return false;
+  const std::string core_dll = MenuResolveCoreForPath(rom, fs::path(rom).parent_path().string());
+  std::string ext = fs::path(rom).extension().string();
+  std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+  ApplyMsxMachineTypeOption(core_dll, ext);
+  ApplyPersistedCoreOptions();
+  return CoreReopenKeepingState(rom.c_str(), core_dll.c_str());
+}
+
 void PopulateCoreOptionsSettings() {
   items.clear();
+  if (s_core_restart_pending && CoreIsRunning()) {
+    items.push_back({Tr("Reabrir p/ aplicar", "Reopen to apply"), ">", false, true, 897});
+    items.push_back({" ", "", false, false, 0});
+  }
 
   int total = CoreOptionCount();
   if (total > kCoreOptionsMaxRows) total = kCoreOptionsMaxRows;
@@ -4353,7 +4393,23 @@ void MenuRun() {
   // last profile had swapped in.
   static bool s_was_core_running = false;
   bool core_running_now = CoreIsRunning();
+  // A "(Restart)" core option changed during the game is applied when the
+  // player goes back to the game: it reopens and carries on from the same
+  // point (CoreReopenKeepingState), so it feels like an instant switch.
+  {
+    static bool s_osd_was_open = false;
+    const bool osd_open = OsdIsEnabled();
+    if (s_osd_was_open && !osd_open && s_core_restart_pending && core_running_now) {
+      s_core_restart_pending = false;
+      if (!ReopenRunningGame())
+        CoreSetToast(Tr("ESTE CORE NAO SALVA ESTADO: FECHE E ABRA O JOGO",
+                        "THIS CORE CANNOT SAVE STATE: CLOSE AND OPEN THE GAME"), 180);
+    }
+    s_osd_was_open = osd_open;
+  }
+
   if (core_running_now && !s_was_core_running) {
+    s_core_restart_pending = false;   // the game just (re)loaded with the options as they are
     ApplySystemPadLayout();
   }
   s_was_core_running = core_running_now;
@@ -4995,6 +5051,17 @@ static void MenuProcessKeyImpl(MenuKey key) {
       int cur = selected_idx;
       setting_nds_layout =
           (setting_nds_layout + delta + kNdsLayoutCount) % kNdsLayoutCount;
+      // Keep "Hibrido C" (Top big + Bottom small) and "Hibrido B" (Bottom big +
+      // Top small) as true inverses unless the user explicitly picked Duplicate.
+      if (setting_nds_layout == 6 && setting_nds_hybrid == 1) {
+        setting_nds_hybrid = 0;
+        CoreSetOption("melonds_hybrid_small_screen",
+                      kNdsHybridVals[setting_nds_hybrid]);
+      } else if (setting_nds_layout == 7 && setting_nds_hybrid == 0) {
+        setting_nds_hybrid = 1;
+        CoreSetOption("melonds_hybrid_small_screen",
+                      kNdsHybridVals[setting_nds_hybrid]);
+      }
       CoreSetOption("melonds_screen_layout",
                     kNdsLayoutVals[setting_nds_layout]);
       char msg[64];
@@ -5431,6 +5498,7 @@ static void MenuProcessKeyImpl(MenuKey key) {
         int cur = CoreOptionCurrentChoiceIndex(opt_index);
         int next = (cur + delta + choice_count) % choice_count;
         CoreOptionSetChoiceIndex(opt_index, next);
+        NoteCoreOptionChanged(opt_index);
         // Persist so this choice survives a restart - without this, the
         // very bug ApplyPersistedCoreOptions() exists to avoid for the
         // hand-picked settings would apply here too: the value would look
@@ -5497,6 +5565,20 @@ static void MenuProcessKeyImpl(MenuKey key) {
       selected_idx = 0;
       scroll_top = 0;
       PopulateCoreOptionsSettings();
+    } else if (current_state == STATE_CORE_OPTIONS && item.action_id == 897) {
+      // The game comes back where it was (its state is carried over), so one
+      // press is enough.
+      if (ReopenRunningGame()) {
+        s_core_restart_pending = false;
+        OsdDisable();
+        current_state = STATE_MAIN;
+        items.clear();
+        selected_idx = 0;
+        scroll_top = 0;
+      } else {
+        CoreSetToast(Tr("ESTE CORE NAO SALVA ESTADO: FECHE E ABRA O JOGO",
+                        "THIS CORE CANNOT SAVE STATE: CLOSE AND OPEN THE GAME"), 180);
+      }
     } else if (current_state == STATE_CORE_OPTIONS && item.action_id >= 800 && item.action_id < 800 + kCoreOptionsMaxRows) // Core Options
     {
       int opt_index = item.action_id - 800;
@@ -5505,6 +5587,7 @@ static void MenuProcessKeyImpl(MenuKey key) {
         int cur = CoreOptionCurrentChoiceIndex(opt_index);
         int next = (cur + 1) % choice_count;
         CoreOptionSetChoiceIndex(opt_index, next);
+        NoteCoreOptionChanged(opt_index);
         MenuSetPersistedCoreOption(CoreOptionKey(opt_index), CoreOptionChoiceAt(opt_index, next));
       }
       int cur_row = selected_idx;

@@ -52,11 +52,19 @@ bool HwEnsureSurface(unsigned width, unsigned height);
 
 // Tells the core its context is ready / going away.
 void HwContextReset();
+// Hands context_reset back to a core that asked for hardware rendering again
+// while its context was already live (melonDS does). Core thread, between frames.
+void HwRedeliverResetIfPending();
+// Size of the framebuffer the core draws into (0x0 before the first one).
+void HwGetSurfaceSize(unsigned* w, unsigned* h);
 void HwContextDestroy();
 void HwSetSkipContextDestroy(bool skip);
 
 // Pulls the current FBO contents into a CPU buffer as 0x00RRGGBB, flipping to
 // top-down. Returns false if there is nothing to read.
 bool HwReadPixels(uint32_t* dest, unsigned width, unsigned height);
+// The core's src_w x src_h picture scaled down on the GPU (linear) to
+// dst_w x dst_h, then read back - for a frame bigger than the CPU buffers.
+bool HwReadPixelsScaled(uint32_t* dest, unsigned src_w, unsigned src_h, unsigned dst_w, unsigned dst_h);
 
 #endif
