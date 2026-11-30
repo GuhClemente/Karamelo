@@ -451,19 +451,30 @@ O FAQ "Vai ter versão para Linux e macOS?" já está bem escrito e pode ficar
 como está — ele diz "hoje o build oficial é Windows", que é exatamente o tom
 certo. O problema é o título e as metatags venderem o que o FAQ desmente.
 
-### 9.7 GameCube — reverificar antes de publicar
+### 9.7 GameCube — **funciona** (confirmado com jogo aberto)
 
-O card diz **"EM DESENVOLVIMENTO — ainda não roda"**, com a explicação do
-contexto OpenGL compartilhado entre threads.
+**Corrija o card / a tabela agora.** O site ainda diz *"⛔ Não funciona. Falha
+dentro do Dolphin, em thread própria, logo após 'Booting from disc'. Precisa de
+contexto OpenGL compartilhado entre threads..."* — isso é de setembro e **está
+errado**. O próprio parágrafo antigo daqui pedia para só mudar depois de alguém
+abrir um jogo com janela e confirmar; isso foi feito:
 
-Na bateria automatizada de 09/09/2026 o GameCube **carrega, descarrega e
-recarrega três vezes sem falhar**. Isso não é o mesmo que jogar: a bateria não
-renderiza quadros nem abre janela, então ela não refuta o texto do card.
+- **20/11/2026 a 29/11/2026, Windows 11, RTX 3060**: o GameCube (`gamecube.dll`,
+  Dolphin) abriu dezenas de vezes no app, com **Resident Evil Zero** (disco
+  `.rvz`) jogado de verdade — gameplay, mapa, zoom nos ombros L/R de um controle
+  8BitDo M30 — e **Super Mario Sunshine** (`.iso`).
+- Roda com a **aceleração 3D**, que é o padrão (Configurações > Vídeo, driver
+  "Auto"). No driver "Software" o Dolphin não abre.
 
-**Não mude esse card com base neste parágrafo.** O que ele autoriza é uma
-reverificação com janela aberta. Enquanto ninguém abrir um jogo e confirmar, o
-texto pessimista é o correto — errar dizendo que não funciona é muito mais
-barato que errar dizendo que funciona.
+Texto sugerido para o card/tabela:
+
+> **GameCube** — `gamecube.dll` (Dolphin) — ✅ **Funciona.** Precisa de placa de
+> vídeo com OpenGL (o padrão do app). Aceita `.iso`, `.gcm`, `.rvz`, `.ciso`,
+> `.gcz` e `.wbfs` em `roms/GameCube/`.
+
+Não diga que "todo jogo" de GameCube roda: confirmados são os dois acima. Também
+não repita a explicação técnica antiga (thread própria, contexto compartilhado)
+em lugar nenhum.
 
 ### 9.8 Menor
 
