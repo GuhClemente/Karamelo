@@ -229,6 +229,28 @@ if defined UPLOAD_FAILED (
 )
 
 rem -------------------------------------------------------------
+rem Upload falhou: para aqui. Antes o script seguia para "SUCESSO" e
+rem notificava o Discord, que anunciou a v0.987 em #anuncios com os links em
+rem 404 - o site continuava na versao anterior.
+rem -------------------------------------------------------------
+if defined UPLOAD_FAILED (
+    echo.
+    echo =====================================================================
+    echo   [FALHA NO DEPLOY - v%APP_VER% NAO FOI PUBLICADA]
+    echo =====================================================================
+    echo   O site continua na versao anterior. Discord NAO foi notificado.
+    echo   Os pacotes estao prontos em dist\. Para tentar de novo sem recompilar:
+    echo     upload_to_server.bat
+    echo   e, depois que o site tiver a v%APP_VER%:
+    echo     powershell -File tools\github_release.ps1 -Version %APP_VER%
+    echo     c:\github\Server-Discord-Karamelo\notify_deploy.bat --json dist\version.json
+    echo =====================================================================
+    echo.
+    pause
+    exit /b 1
+)
+
+rem -------------------------------------------------------------
 rem SUCESSO TOTAL
 rem -------------------------------------------------------------
 echo.
