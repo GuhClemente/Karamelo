@@ -1,5 +1,5 @@
 {
-  "catalog_version": 20,
+  "catalog_version": 22,
   "ports": [
     {
       "id": "DrMario64",
@@ -30,6 +30,7 @@
       ],
       "has_linux_build": true,
       "has_macos_build": true,
+      "hidden": true,
       "release_tag": "v1.2.2",
       "asset_sha256": {
         "Zelda64Recompiled-v1.2.2-Linux-ARM64.zip": "2e49b96aced578363065e1764ca96eaa5590cb6f7e80efd10e8ce1a08462b933",
@@ -37,7 +38,8 @@
         "Zelda64Recompiled-v1.2.2-Linux-X64.zip": "de8b19cdb4e3ad0c10fd6d8127f7a6cc2a9eba106d89c753439178b718887c42",
         "Zelda64Recompiled-v1.2.2-macOS.zip": "f369815d7ba2a1139a6fab8a0aa51c52e5f064dcfcce649eb888fdef9f648689",
         "Zelda64Recompiled-v1.2.2-Windows.zip": "d02b95f1cf5e4d44d6587fa6136c6db521f61aa41ba8700c05f91bea8b0a26d0"
-      }
+      },
+      "notes": "Oculto em 29/11/2026: o catalogo tem uma versao por jogo e console, e Majora's Mask (N64) fica com 2Ship2Harkinian (mais usado e ativo; esta release e de ago/2025). Quem ja instalou continua com a pasta."
     },
     {
       "id": "Goemon64Recomp",
@@ -273,7 +275,7 @@
       "id": "2Ship2Harkinian",
       "display_name": "2 Ship 2 Harkinian",
       "origin": "n64",
-      "repo": "harbourmasters/2ship2harkinian",
+      "repo": "2ship2harkinian/2ship2harkinian",
       "needs_rom": true,
       "rom_keywords": [
         "zelda",
@@ -347,6 +349,7 @@
       "needs_rom": true,
       "has_linux_build": true,
       "has_macos_build": true,
+      "hidden": true,
       "release_tag": "3.0.0",
       "asset_sha256": {
         "Nautilus-Alfa-Android.zip": "f33904ab87c7a99c2465fc244baa43ebdf09d433ef60f63e2b1f8be77b5eafde",
@@ -354,7 +357,8 @@
         "Nautilus-Alfa-Linux.zip": "f295cb24bfd78660a9caa834e267cc009b4ccdb4ebe68005ab677dc5e4417e83",
         "Nautilus-Alfa-Mac.zip": "f80a0d14ec6cc5dc1d26b8b231c625544fcf349a606d3cda9868be1997a13631",
         "Nautilus-Alfa-Win64.zip": "49a0ab6c6624ccb20d29bb433f391d017f638f2b7db0601eae7808574a62aa18"
-      }
+      },
+      "notes": "Oculto em 29/11/2026: o catalogo tem uma versao por jogo e console, e Super Mario 64 (N64) fica com SM64CoopDX (dez vezes mais usado, joga sozinho igual e tem co-op). Quem ja instalou continua com a pasta."
     },
     {
       "id": "PerfectDark",
@@ -1136,12 +1140,13 @@
       "repo": "theclub654/ProjectCane",
       "exe_hint": "Sly Cooper and the Thievius Raccoonus.exe",
       "has_linux_build": true,
+      "hidden": true,
       "release_tag": "decompilation",
       "asset_sha256": {
         "ProjectCane-Linux-x64.rar": "8af596c4212cb49b8b2e74986f43c1a3b86471734c2ab485999dc46fcc7a74ef",
         "ProjectCane-Windows-x64.rar": "04329744b4aeb35dca35651e6dadec5972bfa023af4b48dfb026c018e7cb589d"
       },
-      "notes": "Sly Cooper and the Thievius Raccoonus native PC port (ProjectCane, PS2 reverse engineering). Official releases publish Windows RAR (with game exe + File Extractor GUI) and a Linux RAR (portable AppImage + File Extractor GUI). Upstream has no macOS build. Requires game assets from NTSC PS2 ISO (SCUS-97198) extracted via File Extractor GUI."
+      "notes": "Oculto em 29/11/2026: o SafeHouse traz o Sly 1 (feito sobre o ProjectCane), o Sly 2 e build para os tres sistemas - uma versao por jogo. Sly Cooper and the Thievius Raccoonus native PC port (ProjectCane, PS2 reverse engineering). Official releases publish Windows RAR (with game exe + File Extractor GUI) and a Linux RAR (portable AppImage + File Extractor GUI). Upstream has no macOS build. Requires game assets from NTSC PS2 ISO (SCUS-97198) extracted via File Extractor GUI."
     },
     {
       "id": "LodRecomp",
@@ -2357,6 +2362,182 @@
       ],
       "direct_url": "https://downloads.psxremix.dev/r4r-cadc145.zip",
       "notes": "R4: Ridge Racer Type 4 (PS1 USA SLUS-00797) native Windows x64 PC port (CC BY-NC-SA 4.0) by i5han with Original, Clean and Path-Traced Remaster rendering modes, widescreen/ultrawide, unlocked frame rates and XInput/DualShock 4/DualSense support. Release 0.1.0 exceeds GitHub's 2 GB asset limit and is served from downloads.psxremix.dev; Karamelo streams the archive to disk and links the user's .cue + .bin disc files from roms/PSX/ next to r4r.exe."
+    },
+    {
+      "id": "PsyDoom",
+      "display_name": "Doom (PsyDoom)",
+      "origin": "ps1",
+      "repo": "BodbDearg/PsyDoom",
+      "exe_hint": "PsyDoom.exe",
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "launch_args": [
+        "-cue",
+        "{iso}"
+      ],
+      "iso_keywords": [
+        "doom"
+      ],
+      "iso_dirs": [
+        "PSX",
+        "PlayStation",
+        "PS1"
+      ],
+      "iso_exts": [
+        ".cue"
+      ],
+      "iso_disc_label": "Doom ou Final Doom (PlayStation, .cue)",
+      "asset_sha256": {
+        "PsyDoom_1.1.1_Linux_AArch64.AppImage": "ab8dd32256ef86f3b85caae4c4bd8189a1fbcbafb22869d82e28781fe4e901d9",
+        "PsyDoom_1.1.1_Linux_ArmHF.AppImage": "b41da42e8903c6534d8c2a335bdc2dc3d70990a391e9a10df81f9ce289714dec",
+        "PsyDoom_1.1.1_Linux_x86_64.AppImage": "46dc4812302d7f443451e69abd4a266daa95962b3c6800a575e97189e99db18a",
+        "PsyDoom_1.1.1_MacOS_x86_64_Arm64.zip": "ee2b4a878b8fb24923c1814d0e9b536d44a4ceb7fa44d0f9a199a670bfde03d3",
+        "PsyDoom_1.1.1_Windows_x86_64.zip": "06145417179b16e0b10634a4ebafacd0fa2e93ec29f034090a6b0b51999bb35a"
+      },
+      "notes": "PlayStation Doom and Final Doom backported to PC by reverse engineering (GPL-3.0), by BodbDearg; verified against the original demos. Karamelo hands it the player's own .cue with -cue (which also skips its launcher). Added 29/11/2026 against releases/1.1.1: Windows zip, Linux x86_64 AppImage, macOS universal zip."
+    },
+    {
+      "id": "SafeHouse",
+      "display_name": "Sly Cooper (SafeHouse)",
+      "origin": "ps2",
+      "repo": "FridiNaTor1/SafeHouse",
+      "exe_hint": "SafeHouse.exe",
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "release_tag": "v0.3.157",
+      "asset_sha256": {
+        "SafeHouse-Launcher-Linux-aarch64.AppImage": "50a8b7256adb2a8ac6ad8f89e4b479b5856ce2785b7cc58065fa37efaff7e64d",
+        "SafeHouse-Launcher-Linux-aarch64.tar.gz": "90b23c9b8772fdc1439b9054f415e1c3be8fe0f5f0247b8ce845bdb586ddd4a8",
+        "SafeHouse-Launcher-Linux-x86_64.AppImage": "e6440831424f55e32bb5e66bc71df420b1aaad8ce9c05df74446dec65e63fca6",
+        "SafeHouse-Launcher-Linux-x86_64.tar.gz": "c8877eefee475040fd1d3ef511bd7724c5c72cf031dee5405bb1adeb59d0026c",
+        "SafeHouse-Launcher-Windows-arm64-Portable.zip": "cbbd5be6e5af118db3670492f341f8ba6e1c60a1f5b49d8b064d135474b0b6b4",
+        "SafeHouse-Launcher-Windows-arm64-Setup.exe": "cdf16ccb538339632ae281613ed182e9d6fba16ea8b4abfc8f3902306a523794",
+        "SafeHouse-Launcher-Windows-x86_64-Portable.zip": "03b8ab2e44d73e38a490a9f1ce1ea9976b0b3fc34cb5966987645b3ca2b52b27",
+        "SafeHouse-Launcher-Windows-x86_64-Setup.exe": "1339d18f13f645a6f8595ebe7508223884cda2715a153ffaed64ef9a85e3879b",
+        "SafeHouse-Launcher-macOS-arm64.dmg": "552401f8618d7c58fe7899f6be725a01bc9742825b0e9f61d6800dbbbfb502e1",
+        "SafeHouse-Launcher-macOS-arm64.zip": "ca0722087bb293055e8c6a810c28a3d620ea29378472f792a8ca87ca0f728035",
+        "SafeHouse-Launcher-macOS-x86_64.dmg": "199d232be896a409db681b80772999dc2618237da1652246b3631378117269f8",
+        "SafeHouse-Launcher-macOS-x86_64.zip": "8422ca949a5c83d352ee6bcca55852370b0a9bf4d637e5d65355e18ba05b3204"
+      },
+      "notes": "Native PS2 ports of Sly Cooper and the Thievius Raccoonus (built on ProjectCane), Sly 2: Band of Thieves (fully playable) and Sly 3 (early), by FridiNaTor1. Its own launcher installs each game from the player's disc image (.iso/.chd) and updates itself. Replaces ProjectCane in the menu (one version per game). Added 29/11/2026 against v0.3.157: Windows portable zip, Linux tar.gz/AppImage, macOS zip."
+    },
+    {
+      "id": "Tekken3Expanded",
+      "display_name": "Tekken 3 Expanded",
+      "origin": "ps1",
+      "repo": "omarma/tekken3-expanded",
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "release_tag": "v1.5.1",
+      "asset_sha256": {
+        "Tekken3Expanded-1.5.1-Android.zip": "1095b826b87e5d9002d57e96a66a4fe4a15fa360983abdc430da4204e6d6896c",
+        "Tekken3Expanded-1.5.1-Linux.zip": "19403a03a5bf3d36a8c5ca77d73d930f7da5a71926a8fdd55e84872f23f301fc",
+        "Tekken3Expanded-1.5.1-Windows.zip": "82e9d834e97033b4b5d9657a516554ffb837103f313f0c08e83845ad8038fca7",
+        "Tekken3Expanded-1.5.1-macOS.zip": "92c40dfd109c84e7924ddef1a544f2ebb7ba0847f00bda3a52cde5f0e134a10f"
+      },
+      "notes": "Tekken 3 (PS1) native port by omarma with Tekken Tag Tournament characters, stages and music. Its setup builds the game from the player's own Tekken 3 disc image, plus optional TTT/Tekken 3 arcade ROMs and TTT PS2 / Tekken 5 DR PSP discs for the extra content. Added 29/11/2026 against v1.5.1: Windows, Linux and macOS zips."
+    },
+    {
+      "id": "VF3Recomp",
+      "display_name": "Virtua Fighter 3",
+      "origin": "arcade",
+      "repo": "mr-finster/vf3-recomp",
+      "exe_hint": "VirtuaFighter3.exe",
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "release_tag": "v0.1.23-alpha",
+      "asset_sha256": {
+        "VirtuaFighter3Recomp-deck.tar.gz": "1c8af5431a91e389f700c437bfbfd9345bf40f8bd5c2dbb9dedb107e0df8fdc6",
+        "VirtuaFighter3Recomp-linux-arm64.tar.gz": "2a3e382f3f7fd9966c9227fe5e6bb8d36e04c84f9f48284e09fd6c47f85faf57",
+        "VirtuaFighter3Recomp-mac.zip": "52fb1a63bc4e66a8950686d8c2f8c3f122fc6f56c7c590fbc32effc9f7929516",
+        "VirtuaFighter3Recomp-windows.zip": "dd57c998183c2f439574fce292d2823a4ab4fe666b1722086616cd3fcec8559b"
+      },
+      "notes": "Virtua Fighter 3 (Sega Model 3 arcade) static recompilation by mr-finster, alpha. Needs the player's MAME vf3.zip (Revision D); the game asks for it on first start and keeps a copy. Up to 6x render scale, widescreen. Added 29/11/2026 against v0.1.23-alpha: Windows zip, Linux (Steam Deck x86_64) tar.gz, macOS zip."
+    },
+    {
+      "id": "PokemonXDPC",
+      "display_name": "Pokemon XD: Gale of Darkness",
+      "origin": "gc",
+      "repo": "imyourhuckleberryponcho/Pokemon-XD-PC-Port",
+      "exe_hint": "xd_launcher.exe",
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "release_tag": "v0.8.6",
+      "asset_sha256": {
+        "Pokemon-XD-PC-0.8.6-linux.tar.gz": "50a64e900b601e9c5d69b896098c446e949158cfe42d01787e58516a79c98c68",
+        "Pokemon-XD-PC-0.8.6-mac.zip": "e861a41b68552ee994c6cd67fb5681d88d6690fd80ce1fe5ac35fdb9cdf1b2a4",
+        "Pokemon-XD-PC-0.8.6.zip": "52db02e59509081f2148c109a205fe79f24fb40b7cfd95a914ee8560d238097a"
+      },
+      "notes": "Pokemon XD: Gale of Darkness (GameCube USA GXXE01) native PC port (MIT). Its launcher (xd_launcher.exe; the README calls it 'Pokemon XD Launcher') reads the player's disc image (.iso/.rvz/.gcm) on its Disc page. Playable into the story with known bugs. Added 29/11/2026 against v0.8.6: Windows zip, Linux tar.gz, macOS zip."
+    },
+    {
+      "id": "GT2PC",
+      "display_name": "Gran Turismo 2",
+      "origin": "ps1",
+      "repo": "dubrovskiy-yevhen-stakelogic/gt-2-pc",
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "release_tag": "v1.0.0",
+      "asset_sha256": {
+        "GT2-1.0.0-linux-arm64.zip": "b39c2b4994321165d501b2b72d5960195e1771222d762ef5e1a66f564a94ae37",
+        "GT2-1.0.0-linux-x86_64.zip": "6524840ee1996f2a6e01a425bae8f2a9c8cf9a5d0ccd186ab48d56c6d9e7c315",
+        "GT2-1.0.0-macos-arm64.dmg": "e247ffff2a3923d583c180d286b1a5b904459b39fc664dc2c87ca81266d76dd4",
+        "GT2-1.0.0-macos-arm64.zip": "c5773cf32bf31c8de27cbee4497f3fe283dfddf3a393eb962db56a2c35a9d665",
+        "GT2-1.0.0-macos-x86_64.dmg": "0b12e9abd2420cd3b1d6fe12dc9dc8463169e23b7869c68c91e0d8109cc6e3cd",
+        "GT2-1.0.0-macos-x86_64.zip": "126161617d9c83fd6030a110edda794be1defe8071dc5cb43f974a77c717c8b5",
+        "GT2-1.0.0-windows-x64.zip": "a9cb67a1e14de2c8d7c8362ee00a3a68ef6b400ce4a335e8758f9fbd0ba34dd9",
+        "GT2-HD-textures-arcade-1.0.0.zip": "265b8eb87e8c89c7c90073714803c7addafb4174bdcf8c6a3b4cf4ce1d24a985",
+        "GT2-HD-textures-simulation-1.0.0.zip": "743d84df7b461b2fb91fceba2d69dbcbfe4c3f5d1e8e5fbcfb30926a87b585cd",
+        "GT2-R32-12-cockpits-1.0.0.zip": "7efe606ced230f0b5e03317880cfc38f7731a74ee77480076e9b92fe768fbeea",
+        "GT2-VR-1.0.0.zip": "14826bf2194210d16c9822d9faac4e11e07179ec2c0e115060969bf197861267",
+        "GT2-Web-1.0.0.zip": "0e1016b4f30341a50531adb183409e9acf99b77827bb177f9611c5bd6da72863"
+      },
+      "notes": "Gran Turismo 2 (PS1) native PC port (MIT) with Arcade and Simulation discs, online multiplayer, HD media and VR. Its disc importer reads the player's own BIN disc images. Added 29/11/2026 against v1.0.0: Windows portable zip, Linux x86_64 zip, macOS zips; the HD texture packs are optional separate downloads not fetched by Karamelo."
+    },
+    {
+      "id": "MediEvilRecomp",
+      "display_name": "MediEvil",
+      "origin": "ps1",
+      "repo": "BlackLabelHQ/MediEvilRecomp",
+      "needs_rom": true,
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "iso_keywords": [
+        "medievil",
+        "usa"
+      ],
+      "iso_dirs": [
+        "PSX",
+        "PlayStation",
+        "PS1"
+      ],
+      "iso_exts": [
+        ".chd",
+        ".cue"
+      ],
+      "iso_disc_label": "MediEvil (USA) - .chd ou .cue/.bin",
+      "release_tag": "v1.0.4",
+      "asset_sha256": {
+        "MediEvilRecomp-v1.0.4-linux-x64.tar.gz": "7e118bd369f2dfd82c053f8d23f52007e8a7a0c70389a9caec54bea2121fcf69",
+        "MediEvilRecomp-v1.0.4-macos-arm64.zip": "df8e1fc4dc9c79e5708e1cb8db37764ba773dc73c651d99730fb8ed2678f6907",
+        "MediEvilRecomp-v1.0.4-macos-x64.zip": "986c0032bab207f155eac340261a0074a663d324dd1e627c35828732958af44e",
+        "MediEvilRecomp-v1.0.4-windows-arm64.zip": "a5088548f96a016163d8f482fccfccca154a52b5be08e0c6894b03219ac0d2a5",
+        "MediEvilRecomp-v1.0.4-windows-x64.zip": "dc351a0b3131cc2efaee2817f67796a34ca647a6e13d72ede7b7062545ac7520"
+      },
+      "notes": "MediEvil (PS1 USA) static recompilation by BlackLabelHQ (RecompOne, same team as SymphonyRecomp). Reads the disc from disc/ as 'MediEvil (USA).cue' with its tracks, or a CHD; Karamelo links the player's image there (PlaceDiscInFolder). Added 29/11/2026 against v1.0.4: Windows, Linux and macOS."
+    },
+    {
+      "id": "ConkerBFDReloaded",
+      "display_name": "Conker's Bad Fur Day",
+      "origin": "n64",
+      "repo": "DahSidiAbdallah/ConkerBFDReloaded",
+      "has_linux_build": true,
+      "release_tag": "v1.4.7",
+      "asset_sha256": {
+        "ConkerBFDReloaded-v1.4.7-Linux.tar.gz": "ef81187673a4f18ddc139c08ae10ca4c9231c3e90dcf65de5d9828d5eaf989e5",
+        "ConkerBFDReloaded-v1.4.7-Windows.zip": "7f9a22a3994e34889c76c07ff927824046573856c4f945d0c4dd8e5bfe14b2e2"
+      },
+      "notes": "Conker's Bad Fur Day (N64 USA) native PC port (MIT) with widescreen, high frame rates, mouse/gyro aiming and accepted ROM hacks. The game asks for the player's US ROM (SHA-1 4cbadd3c...) on first start and remembers it. Added 29/11/2026 against v1.4.7: Windows zip and Linux tar.gz."
     }
   ]
 }
