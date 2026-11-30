@@ -643,8 +643,12 @@ static GhAsset PickWindowsAsset(const std::vector<GhAsset>& assets) {
     std::vector<GhAsset> non_other;
     for (const auto& a : assets) {
         std::string n = ToLowerStr(a.name);
+        // "-mac" on its own too: Pokemon XD PC ships Pokemon-XD-PC-0.8.6.zip
+        // (Windows, untagged) next to ...-mac.zip, which counted as a second
+        // Windows candidate and left the port with no build at all.
         bool other_os = ContainsAny(n, { "linux", "macos", "osx", "darwin", "apple", ".deb", ".rpm",
-                                          ".appimage", ".dmg", ".pkg", "switch", "android" });
+                                          ".appimage", ".dmg", ".pkg", "switch", "android",
+                                          "-mac.", "_mac.", "-mac-", "_mac_", "-mac_", "_mac-" });
         if (!other_os && !LooksLikeCompanionTool(n) && (is_archive(n) || is_exe(n))) {
             non_other.push_back(a);
         }
@@ -1112,6 +1116,56 @@ bool PortIsInstalled(const std::string& port_id) {
 // Forward declaration for R4Remix helper defined alongside SetupBlackGame below.
 static bool SetupR4RemixGame(const PortDefinition& def, const std::string& port_dir, std::string& out_error);
 
+// Puts the player's disc image into a port's own disc folder, by hard link
+// (free, same drive), else symlink, else copy. A .cue brings the track files
+// it names along: linking the .cue alone left the game a sheet pointing at
+// .bin files that were not there - SymphonyRecomp only worked from a .chd.
+// `stem` non-empty renames the .cue / .chd / .iso (not the tracks, which the
+// .cue names) for a port that wants one fixed file name.
+static bool LinkOrCopyFile(const fs::path& src, const fs::path& dst)
+{
+    std::error_code ec;
+    if (fs::exists(dst, ec)) return true;
+    fs::create_hard_link(src, dst, ec);
+    if (!ec) return true;
+    ec.clear();
+    fs::create_symlink(src, dst, ec);
+    if (!ec) return true;
+    ec.clear();
+    fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ec);
+    return !ec;
+}
+
+static bool PlaceDiscInFolder(const std::string& image, const fs::path& disc_dir, const std::string& stem)
+{
+    const fs::path src(image);
+    const std::string ext = ToLowerStr(src.extension().string());
+    const fs::path dst = disc_dir / (stem.empty() ? src.filename().string() : stem + src.extension().string());
+    if (!LinkOrCopyFile(src, dst)) return false;
+    if (ext != ".cue") return true;
+
+    // Each FILE "name" BINARY line of the sheet, relative to the sheet's folder.
+    std::ifstream in(src);
+    std::string line;
+    bool ok = true;
+    while (std::getline(in, line)) {
+        const size_t f = line.find("FILE");
+        if (f == std::string::npos) continue;
+        const size_t q1 = line.find('"', f);
+        const size_t q2 = (q1 == std::string::npos) ? q1 : line.find('"', q1 + 1);
+        if (q1 == std::string::npos || q2 == std::string::npos) continue;
+        const std::string track = line.substr(q1 + 1, q2 - q1 - 1);
+        if (track.empty() || track.find("..") != std::string::npos ||
+            track.find_first_of("/\\:") != std::string::npos)
+            continue;   // a sheet only names files next to itself
+        const fs::path track_src = src.parent_path() / track;
+        std::error_code ec;
+        if (!fs::exists(track_src, ec)) { ok = false; continue; }
+        if (!LinkOrCopyFile(track_src, disc_dir / track)) ok = false;
+    }
+    return ok;
+}
+
 bool PortAutoSetupRom(const std::string& port_id) {
     const PortDefinition* def = FindPortDef(port_id);
     if (!def || !def->needs_rom || (def->rom_keywords.empty() && def->iso_keywords.empty())) return false;
@@ -1126,36 +1180,27 @@ bool PortAutoSetupRom(const std::string& port_id) {
         return SetupR4RemixGame(*def, target_dir, err);
     }
 
-    // Special case: Castlevania: Symphony of the Night (SymphonyRecomp)
-    // Links or copies the user's PSX disc image (.chd, .cue, .iso, .bin) from
-    // roms/PSX, roms/PlayStation, etc. into ports/SymphonyRecomp/disc/
-    if (port_id == "SymphonyRecomp") {
+    // RecompOne ports from BlackLabelHQ (SymphonyRecomp, MediEvilRecomp) read
+    // the player's PSX disc from a disc/ folder next to the game: the user's
+    // image (.chd, or a .cue with its .bin tracks) is linked or copied there
+    // from roms/PSX, roms/PlayStation, etc. - see PlaceDiscInFolder.
+    if (port_id == "SymphonyRecomp" || port_id == "MediEvilRecomp") {
         fs::path disc_dir = fs::path(target_dir) / "disc";
         fs::create_directories(disc_dir, ec);
         if (fs::is_directory(disc_dir, ec)) {
             for (const auto& f : fs::directory_iterator(disc_dir, ec)) {
                 if (ec || !f.is_regular_file(ec)) continue;
                 std::string ext = ToLowerStr(f.path().extension().string());
-                if (ext == ".chd" || ext == ".cue" || ext == ".iso" || ext == ".bin") return true;
+                if (ext == ".chd" || ext == ".cue" || ext == ".iso") return true;
             }
         }
         std::string iso = FindUserIso(*def, target_dir);
-        if (!iso.empty()) {
-            fs::path target_disc = disc_dir / fs::path(iso).filename();
-            std::error_code link_ec;
-            fs::create_hard_link(iso, target_disc, link_ec);
-            if (link_ec) {
-                link_ec.clear();
-                fs::create_symlink(iso, target_disc, link_ec);
-                if (link_ec) {
-                    link_ec.clear();
-                    fs::copy_file(iso, target_disc, fs::copy_options::overwrite_existing, link_ec);
-                }
-            }
-            return !link_ec;
-        }
-        return false;
+        if (iso.empty()) return false;
+        // MediEvil looks for exactly "MediEvil (USA).cue" / ".chd" (README).
+        const std::string stem = (port_id == "MediEvilRecomp") ? "MediEvil (USA)" : "";
+        return PlaceDiscInFolder(iso, disc_dir, stem);
     }
+
 
     // 0. Special case: CPS-2 Recomp (Capcom Arcade Collection)
     // Copies available CPS-1/CPS-2 rom sets (sfa2u, dino, avspu, spf2t, vsavj, vsav2, vhunt2, etc.)

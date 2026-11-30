@@ -45,6 +45,26 @@ corrompido ou antigo é ignorado e o app segue com o embutido.
    - ou junto de uma release: os scripts `deploy_all.bat`, `upload_to_server.bat`,
      `deploy_linux.sh` e `deploy_macos.sh` já enviam `data/ports.json`.
 
+## Uma versão por jogo e console
+
+O menu mostra **uma única versão de cada jogo em cada console**. Duas versões
+do mesmo jogo só fazem o jogador perguntar qual abrir, e dobram a manutenção.
+Antes de adicionar um port, procure no `data/ports.json` (inclusive entre os
+`hidden`) se o jogo já está lá com o mesmo `origin`. Se estiver, só troque
+quando a versão nova for melhor, por esta ordem:
+
+1. Build para mais sistemas (Windows, Linux, macOS).
+2. Ativa: release nos últimos 12 meses.
+3. Mais usada: downloads e estrelas (o `tools/recomp_feed_scan.py` mostra os
+   dois).
+4. Não feita com IA (o relatório do mesmo script marca).
+
+A versão que sai **não é apagada**: fica com `"hidden": true` e o motivo em
+`notes`, para quem já instalou continuar com a pasta (Zelda 64: Recompiled e
+Ghostship, em 29/11/2026). O mesmo jogo em **consoles diferentes** não é
+duplicata (GoldenEye 007 de N64 e de Wii, por exemplo), nem um jogo de fã feito
+a partir de outro (Infinite Mario 64).
+
 ## Conferir o que o app carregou
 
 - `karamelo.log` registra uma linha `[PORT-CATALOG]` por início: qual catálogo

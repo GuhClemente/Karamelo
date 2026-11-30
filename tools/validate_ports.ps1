@@ -56,7 +56,7 @@ foreach ($p in $changed) {
     $mark = if ($ok) { "OK" } else { "FALHOU: $detail" }
     $tag = if ($p.release_tag) { $p.release_tag } else { "(ultima)" }
     Write-Host ("  {0,-26} {1,-16} {2}" -f $p.id, $tag, $mark)
-    $lines += "| $($p.display_name) (`$($p.id)`) | $tag | $mark |"
+    $lines += "| $($p.display_name) (``$($p.id)``) | $tag | $mark |"
     Remove-Item -Recurse -Force (Join-Path "app\ports" $p.id) -ErrorAction SilentlyContinue
 }
 

@@ -147,7 +147,6 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | Jogo | SO | Repositório |
 |---|---|---|
 | Dr. Mario 64 | 🪟 | [theboy181/drmario64_recomp_plus](https://github.com/theboy181/drmario64_recomp_plus) |
-| Zelda 64: Recompiled (OoT/MM) | 🪟🐧🍎 | [Zelda64Recomp/Zelda64Recomp](https://github.com/Zelda64Recomp/Zelda64Recomp) |
 | Goemon 64 | 🪟🐧🍎 | [klorfmorf/Goemon64Recomp](https://github.com/klorfmorf/Goemon64Recomp) |
 | Dinosaur Planet | 🪟 | [DinosaurPlanetRecomp/dino-recomp](https://github.com/DinosaurPlanetRecomp/dino-recomp) |
 | Harvest Moon 64 | 🪟🐧🍎 | [HarvestMoon64Recomp/HarvestMoon64Recomp](https://github.com/HarvestMoon64Recomp/HarvestMoon64Recomp) |
@@ -160,11 +159,10 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | Quest 64 | 🪟 | [Rainchus/Quest64-Recomp](https://github.com/Rainchus/Quest64-Recomp) |
 | Bomberman Hero | 🪟🐧🍎 | [RevoSucks/BMHeroRecomp](https://github.com/RevoSucks/BMHeroRecomp) |
 | Zelda OoT (Ship of Harkinian) | 🪟🐧🍎 | [harbourmasters/shipwright](https://github.com/harbourmasters/shipwright) |
-| Zelda MM (2 Ship 2 Harkinian) | 🪟🐧🍎 | [harbourmasters/2ship2harkinian](https://github.com/harbourmasters/2ship2harkinian) |
+| Zelda MM (2 Ship 2 Harkinian) | 🪟🐧🍎 | [2ship2harkinian/2ship2harkinian](https://github.com/2ship2harkinian/2ship2harkinian) |
 | Star Fox 64 (Starship) | 🪟🐧 | [harbourmasters/starship](https://github.com/harbourmasters/starship) |
 | Star Fox (SNES, Enhanced) | 🪟🐧🍎 | [kandowontu/starfox-enhanced](https://github.com/kandowontu/starfox-enhanced) |
 | Mario Kart 64 (SpaghettiKart) | 🪟🐧🍎 | [harbourmasters/spaghettikart](https://github.com/harbourmasters/spaghettikart) |
-| Super Mario 64 (Ghostship) | 🪟🐧🍎 | [harbourmasters/ghostship](https://github.com/harbourmasters/ghostship) |
 | Perfect Dark | 🪟🍎 | [perfect-dark-pc-port/perfect_dark](https://github.com/perfect-dark-pc-port/perfect_dark) |
 | Super Mario 64 Coop Deluxe | 🪟🐧🍎 | [coop-deluxe/sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) |
 | Animal Crossing (GameCube) | 🪟 | [flyngmt/ACGC-PC-Port](https://github.com/flyngmt/ACGC-PC-Port) |
@@ -206,7 +204,6 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | Monster Hunter Portable 3rd (Yakumo) | 🪟🐧🍎 | [TeamGDB/Yakumo](https://github.com/TeamGDB/Yakumo) |
 | Star Fox Adventures (Foxhollow) | 🪟🐧🍎 | [JackPriceBurns/foxhollow](https://github.com/JackPriceBurns/foxhollow) |
 | Conker's Bad Fur Day | 🪟🐧🍎 | [sciaschi/CBFD-Recompiled](https://github.com/sciaschi/CBFD-Recompiled) |
-| Sly Cooper (ProjectCane) | 🪟🐧 | [theclub654/ProjectCane](https://github.com/theclub654/ProjectCane) |
 | Castlevania: Legacy of Darkness | 🪟🐧🍎 | [fliperama86/cvlod_recomp](https://github.com/fliperama86/cvlod_recomp) |
 | BLACK | 🪟 | [TGP482/BLACK-XBERecomp](https://github.com/TGP482/BLACK-XBERecomp) |
 | CPS-2 Recomp (Capcom Arcade) | 🪟🐧🍎 | [tmcleroy/cps2recomp](https://github.com/tmcleroy/cps2recomp) |
@@ -256,10 +253,18 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | GoldenEye 007 (Wii) | 🪟🐧 | [Coockie1173/Janus-Project](https://github.com/Coockie1173/Janus-Project) |
 | Shadow of the Colossus | 🪟🐧 | [GenissonEmilio/ShadowOfTheColossusPC](https://github.com/GenissonEmilio/ShadowOfTheColossusPC) |
 | R4: Ridge Racer Type 4 | 🪟 | [i5han/R4-remix](https://github.com/i5han/R4-remix) |
+| Doom (PsyDoom) | 🪟🐧🍎 | [BodbDearg/PsyDoom](https://github.com/BodbDearg/PsyDoom) |
+| Sly Cooper (SafeHouse) | 🪟🐧🍎 | [FridiNaTor1/SafeHouse](https://github.com/FridiNaTor1/SafeHouse) |
+| Tekken 3 Expanded | 🪟🐧🍎 | [omarma/tekken3-expanded](https://github.com/omarma/tekken3-expanded) |
+| Virtua Fighter 3 | 🪟🐧🍎 | [mr-finster/vf3-recomp](https://github.com/mr-finster/vf3-recomp) |
+| Pokemon XD: Gale of Darkness | 🪟🐧🍎 | [imyourhuckleberryponcho/Pokemon-XD-PC-Port](https://github.com/imyourhuckleberryponcho/Pokemon-XD-PC-Port) |
+| Gran Turismo 2 | 🪟🐧🍎 | [dubrovskiy-yevhen-stakelogic/gt-2-pc](https://github.com/dubrovskiy-yevhen-stakelogic/gt-2-pc) |
+| MediEvil | 🪟🐧🍎 | [BlackLabelHQ/MediEvilRecomp](https://github.com/BlackLabelHQ/MediEvilRecomp) |
+| Conker's Bad Fur Day | 🪟🐧 | [DahSidiAbdallah/ConkerBFDReloaded](https://github.com/DahSidiAbdallah/ConkerBFDReloaded) |
 
-**68 de 110 têm build Linux** e **47 de 110 têm build macOS** (Apple Silicon /
+**73 de 115 têm build Linux** e **52 de 115 têm build macOS** (Apple Silicon /
 Universal), verificado em 28/11/2026 contra a release mais recente de cada
-repositório (adicionados ports das Ondas 1, 2, 3 e 4: DK64, Paper Mario 64, Twilight Princess, Link's Awakening HD, JSRF, Two Towers, Silent Hill, P.T., Mega Man X, Ninja Gaiden Black, SMS, Luigi's Mansion, Shaolin Monks, Jet Force Gemini, Forza Horizon, Lost Odyssey, Zelda 3, Splinter Cell DA, Mercenaries, Fable II, GoldenEye XBLA, CTR High Octane, Minish Cap, TriAevum, Top Gear, SSF2T HD Remix, Castlevania 64, Rondo of Blood, Street Fighter III, Animal Crossing City Folk, Road Rash Trilogy, Syndicate Plus, Need for Speed Hot Pursuit 2, The Simpsons Arcade, Ridge Racer V (Fukami), Screamer Rally, GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4; Burnout 3, Skate 3, Mario Kart Wii e Super Hang-On Ultimate ficaram fora do menu - ver "Fora do menu" abaixo). Os outros publicam build utilizável apenas no Windows por este
+repositório (adicionados ports das Ondas 1, 2, 3 e 4: DK64, Paper Mario 64, Twilight Princess, Link's Awakening HD, JSRF, Two Towers, Silent Hill, P.T., Mega Man X, Ninja Gaiden Black, SMS, Luigi's Mansion, Shaolin Monks, Jet Force Gemini, Forza Horizon, Lost Odyssey, Zelda 3, Splinter Cell DA, Mercenaries, Fable II, GoldenEye XBLA, CTR High Octane, Minish Cap, TriAevum, Top Gear, SSF2T HD Remix, Castlevania 64, Rondo of Blood, Street Fighter III, Animal Crossing City Folk, Road Rash Trilogy, Syndicate Plus, Need for Speed Hot Pursuit 2, The Simpsons Arcade, Ridge Racer V (Fukami), Screamer Rally, GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4; Burnout 3, Skate 3, Mario Kart Wii e Super Hang-On Ultimate ficaram fora do menu, e Zelda 64: Recompiled e Ghostship sairam em 29/11/2026 por serem uma segunda versao de um jogo que ja esta no menu - ver "Fora do menu" abaixo). Os outros publicam build utilizável apenas no Windows por este
 app. Revisado em 18/10/2026: F-Zero X ganhou build Linux (🪟🐧🍎). No macOS, o Karamelo suporta pacotes `.app`, arquivos `.zip`,
 `.tar.xz`/`.tar.gz` e imagens de disco `.dmg` (montadas e extraídas
 transparentemente via `hdiutil`) com binários Mach-O nativos e prioriza
@@ -582,6 +587,27 @@ na tabela acima nem em nenhuma contagem**; ficam no catálogo com
 Voltam ao menu quando o projeto publicar build portátil (ou, no caso do
 Skate 3, quando o arquivo for confirmado limpo): tirar o `hidden`, subir o
 `catalog_version` e recontar as linhas acima.
+
+### Fora do menu: segunda versão do mesmo jogo
+
+| Jogo | SO | Repositório |
+|---|---|---|
+| Zelda 64: Recompiled (Majora's Mask) | 🪟🐧🍎 | [Zelda64Recomp/Zelda64Recomp](https://github.com/Zelda64Recomp/Zelda64Recomp) |
+| Super Mario 64 (Ghostship) | 🪟🐧🍎 | [harbourmasters/ghostship](https://github.com/harbourmasters/ghostship) |
+| Sly Cooper (ProjectCane) | 🪟🐧 | [theclub654/ProjectCane](https://github.com/theclub654/ProjectCane) |
+
+O catálogo tem **uma versão por jogo e por console** (regra em
+`docs/PORTS_CATALOG.md`). Estes dois funcionam, mas ficaram de fora em
+29/11/2026 porque o menu já tem outra versão do mesmo jogo. **Não entram na
+tabela acima nem em nenhuma contagem**; ficam no catálogo com `"hidden": true`
+e o motivo em `notes`, e quem já instalou continua com a pasta:
+
+- **Zelda 64: Recompiled**: Majora's Mask (N64) fica com o **2 Ship 2
+  Harkinian**, mais usado e ativo (a última release do Zelda 64 é de ago/2025).
+- **Ghostship**: Super Mario 64 (N64) fica com o **Super Mario 64 Co-op DX**,
+  dez vezes mais usado, que joga sozinho igual e ainda tem co-op online.
+- **Sly Cooper (ProjectCane)**: o **SafeHouse** traz o mesmo Sly 1 (feito sobre o
+  ProjectCane), mais o Sly 2, e tem build para Windows, Linux e macOS.
 
 ### Fora do menu: The Darkness (Xbox 360)
 

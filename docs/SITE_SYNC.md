@@ -3067,15 +3067,17 @@ Três novos ports nativos adicionados ao catálogo (`catalog_version: 19`):
 ## 78. Versão 0.987
 
 **Estado**: pacotes de **Windows** (`Karamelo_v0.987_Win64.zip`) e **Linux** (`Karamelo_v0.987_Linux64.tar.gz`) preparados localmente em 29/11/2026; o **macOS** sai pela build do Mac. Os pacotes precisam ser **refeitos** antes do deploy: os Ports por console entraram depois deles (o `deploy_all.bat` refaz os dois). **Deploy de produção pendente ("não sobe")**: só anuncie como publicada quando o `version.json` do site disser 0.987.
-Contagens: **37 sistemas, 42 motores; 110 ports — 110 Windows 🪟, 68 Linux 🐧, 47 macOS 🍎**.
+Contagens: **37 sistemas, 42 motores; 115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎**.
 
 Novidades para o jogador:
 
 - **Nintendo DS em Alta Resolucao**: com o "OpenGL Renderer" ligado nas Opções do Core, o 3D do DS é desenhado na resolução escolhida (até 8x), bem mais nítido. Antes a tela ficava preta com o som tocando. Funciona com as duas telas lado a lado em resoluções altas (antes cortava a da direita) e a resolução pode ser trocada com o jogo rodando. Acima de 6x com as duas telas, a imagem é reduzida inteira na placa de vídeo para caber, o que ainda deixa o 7x e o 8x mais lisos que o 6x.
 - **Opcoes que Pedem Reinicio Sem Perder o Jogo**: opções que o próprio core marca "(Restart)" (como o OpenGL do DS) avisam na tela e são aplicadas ao fechar o menu: o jogo reabre sozinho e continua exatamente do mesmo ponto. Também há a linha "Reabrir p/ aplicar" nas Opções do Core.
-- **3 Novos Ports (110 no Total)**: GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4 (seção 77).
+- **3 Novos Ports**: GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4 (seção 77).
 - **Ports Organizados por Console**: o menu Ports & Recomp agora abre por console de origem (Nintendo 64, SNES, GameCube, PlayStation 1 e 2, Xbox 360, Arcade, PC...), cada um com a quantidade de jogos, além de "Todos (A-Z)" e "Novos" (os 10 últimos que entraram). Dentro de cada console os jogos ficam em ordem alfabética, com os favoritos primeiro. O site pode agrupar a página de ports do mesmo jeito: o campo `origin` de cada port em `data/ports.json` diz o console.
 - **Star Fox Enhanced** voltou a instalar: o projeto mudou de endereço no GitHub (`kandowontu2/starfox-enhanced`) e o catálogo foi corrigido.
+- **Uma Versao por Jogo**: o menu de Ports passa a ter uma única versão de cada jogo em cada console. Majora's Mask fica com o **2 Ship 2 Harkinian** e Super Mario 64 com o **Super Mario 64 Co-op DX**; Zelda 64: Recompiled e Ghostship saem do menu (quem já instalou continua com eles), e o **SafeHouse** passa a ser o Sly Cooper (no lugar do ProjectCane).
+- **8 Novos Ports Retro**: **Doom** (PlayStation, PsyDoom), **Sly Cooper 1 e 2** (PS2, SafeHouse), **Tekken 3 Expanded** (PlayStation, com personagens e fases de Tekken Tag Tournament), **Virtua Fighter 3** (Arcade), **Pokémon XD: Gale of Darkness** (GameCube), **Gran Turismo 2** (PlayStation), **MediEvil** (PlayStation) e **Conker's Bad Fur Day** (Nintendo 64). Sete deles rodam em Windows, Linux e macOS; o Conker em Windows e Linux. Todos usam a cópia do próprio jogador (disco ou ROM). Total: **115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎**.
 
 Não anuncie: as ferramentas de diagnóstico novas (opções `--opt`, `--opt-later`, `--run-seconds` e `--screenshot` do autoteste, `KARAMELO_GL_DEBUG`) são de bastidor.
 
@@ -3092,24 +3094,24 @@ Cada port em [`data/ports.json`](https://raw.githubusercontent.com/GuhClemente/K
 |---|---|---|
 | `nes` | NES / Famicom | 1 |
 | `snes` | Super Nintendo / Super Famicom | 8 |
-| `n64` | Nintendo 64 | 37 |
-| `gc` | GameCube | 10 |
+| `n64` | Nintendo 64 | 36 |
+| `gc` | GameCube | 11 |
 | `wii` | Wii | 2 |
 | `switch` | Nintendo Switch | 1 |
 | `gba` | Game Boy Advance | 1 |
 | `3ds` | Nintendo 3DS | 1 |
 | `genesis` | Mega Drive / Genesis | 3 |
 | `pce` | TurboGrafx-16 / PC Engine | 1 |
-| `ps1` | PlayStation 1 | 10 |
+| `ps1` | PlayStation 1 | 14 |
 | `ps2` | PlayStation 2 | 7 |
 | `ps4` | PlayStation 4 | 1 |
 | `psp` | PlayStation Portable | 2 |
 | `xbox` | Xbox | 6 |
 | `x360` | Xbox 360 | 10 |
-| `arcade` | Arcade | 4 |
+| `arcade` | Arcade | 5 |
 | `pc` | PC (DOS / Windows) | 5 |
 
-Total: **110 ports — 110 Windows 🪟, 68 Linux 🐧, 47 macOS 🍎** (a mesma contagem da seção 77). Códigos que ainda não têm port mas podem aparecer: `gb`, `gbc`, `ds`, `wiiu`, `sms`, `s32x`, `saturn`, `dc`, `gg`, `ps3`, `vita`. Um código que o site não conheça vai para **"Outros"**.
+Total: **115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎** (eram 110 na seção 77: entraram 8 ports novos e saíram do menu Zelda 64: Recompiled, Ghostship e ProjectCane - uma versão por jogo, veja abaixo). Códigos que ainda não têm port mas podem aparecer: `gb`, `gbc`, `ds`, `wiiu`, `sms`, `s32x`, `saturn`, `dc`, `gg`, `ps3`, `vita`. Um código que o site não conheça vai para **"Outros"**.
 
 ### Como apresentar
 - **Ordem dos consoles**: a mesma do menu do app — Nintendo (NES, SNES, N64, GameCube, Wii, Switch, portáteis), Sega (Mega Drive...), NEC, Sony (PS1, PS2, PS4, PSP), Microsoft (Xbox, Xbox 360), Arcade, PC. Não ordene por quantidade.
@@ -3118,6 +3120,8 @@ Total: **110 ports — 110 Windows 🪟, 68 Linux 🐧, 47 macOS 🍎** (a mesma
 - Os selos de sistema (🪟🐧🍎) de cada port continuam vindo de `has_linux_build` / `has_macos_build` (todos têm Windows).
 
 ### Também mudou
+- **Uma versão por jogo e console**: o site também mostra só uma. Tire da página os ports que estão com `"hidden": true` em `data/ports.json` — hoje entram nessa lista **Zelda 64: Recompiled** (Majora's Mask fica com o **2 Ship 2 Harkinian**), **Ghostship** (Super Mario 64 fica com o **Super Mario 64 Co-op DX**) e **ProjectCane** (Sly Cooper fica com o **SafeHouse**, que traz Sly 1 e Sly 2). Não diga que foram removidos por problema: funcionam, só não são a versão escolhida.
+- **2 Ship 2 Harkinian**: o projeto mudou de organização no GitHub; o link certo é `https://github.com/2ship2harkinian/2ship2harkinian`.
 - **Star Fox Enhanced** (`StarFoxEnhanced`, Super Nintendo): o projeto mudou de endereço no GitHub; o link certo agora é `https://github.com/kandowontu2/starfox-enhanced`. Se a página do port apontar para `kandowontu/starfox-enhanced`, troque.
 
 Não anuncie como novidade publicada antes de o `version.json` do site dizer 0.987 (seção 78).

@@ -24,7 +24,7 @@ This file provides project guidelines, architecture details, and essential comma
 
 1. **Never Invent Counts or Numbers**:
    - Systems & Engines: Read from `include/app_info.h` (`APP_SYSTEM_COUNT = 37`, `APP_CORE_ENGINES = 42`). Never report `APP_CORE_FILES` (43) as an engine count.
-   - Ports & Recomp: Source of truth is `data/ports.json` (the catalog; see `docs/PORTS_CATALOG.md`) and `CREDITS.md` (Total: 110 ports — 110 Windows 🪟, 68 Linux 🐧, 47 macOS 🍎). The Darkness (Xbox 360), Skate 3, Burnout 3: Takedown, Mario Kart Wii and Super Hang-On Ultimate are catalogued but `hidden` (out of the menu and the site) and are not counted.
+   - Ports & Recomp: Source of truth is `data/ports.json` (the catalog; see `docs/PORTS_CATALOG.md`) and `CREDITS.md` (Total: 115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎). The Darkness (Xbox 360), Skate 3, Burnout 3: Takedown, Mario Kart Wii, Super Hang-On Ultimate, Zelda 64: Recompiled, Ghostship and ProjectCane are catalogued but `hidden` (out of the menu and the site) and are not counted. One version per game and console: see `docs/PORTS_CATALOG.md`.
    - BIOS Information: Source of truth is `packaging/bios-guide/BIOS_NECESSARIOS.txt`.
 2. **Repository Hygiene**:
    - **Never commit BIOS files, ROMs, saves, or runtime caches**. The `.gitignore` enforces this (`bios/`, `roms/`, `saves/`, `cache/`, `cores/`).
