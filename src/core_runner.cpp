@@ -2384,11 +2384,24 @@ static bool CB_Environment(unsigned cmd, void* data)
 			else if (strcmp(var->key, "pcsx2_renderer") == 0)
 			{
 				int drv = MenuGetVideoDriver();
+				auto has_raw_opt = [&](const char* needle) -> bool {
+					EnterCriticalSection(&options_lock);
+					auto it_raw = g_core_option_raw.find("pcsx2_renderer");
+					bool found = (it_raw != g_core_option_raw.end() && it_raw->second.find(needle) != std::string::npos);
+					LeaveCriticalSection(&options_lock);
+					return found;
+				};
 				if (drv == 2 && VkHwIsAvailable()) var->value = "Vulkan";
-				else if (drv == 3 && D3D11HwIsAvailable()) var->value = "Direct3D11";
+				else if (drv == 3 && D3D11HwIsAvailable()) var->value = has_raw_opt("Direct3D 11") ? "Direct3D 11" : "Direct3D11";
 				else if (drv == 1 && HwGlProbed()) var->value = "OpenGL";
-				else if (drv == 4) var->value = "Software";
+				else if (drv == 4) var->value = has_raw_opt("Software (SW)") ? "Software (SW)" : "Software";
+#ifdef __APPLE__
+				// Apple's OpenGL 4.1 lacks GL_ARB_shading_language_420pack required by PCSX2 GL;
+				// MoltenVK (Vulkan) works out of the box in Auto mode.
+				else var->value = VkHwIsAvailable() ? "Vulkan" : "Auto";
+#else
 				else var->value = (MenuGetHwRender() && HwGlProbed()) ? "OpenGL" : "Auto";
+#endif
 			}
 			else if (strcmp(var->key, "pcsx2_fastmem") == 0) var->value = "enabled";
 			else if (strcmp(var->key, "pcsx2_mtvu") == 0) var->value = "enabled";

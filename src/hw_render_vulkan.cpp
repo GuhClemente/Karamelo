@@ -1198,18 +1198,16 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	VkFormat fmt = g_pending_image.create_info.format;
 	bool needs_swap = (fmt == VK_FORMAT_R8G8B8A8_UNORM || fmt == VK_FORMAT_R8G8B8A8_SRGB);
 
-	// A core can set bottom_left_origin the same way a GL core does (see
-	// HwReadPixels's own handling of this flag in hw_render.cpp) even though
-	// Vulkan images are natively top-down - the flag describes the image's
-	// own row order, not anything about the API storing it. Writing each
-	// source row directly to its flipped destination row folds the flip into
-	// this same copy pass instead of a separate full-buffer swap afterward.
+	// Vulkan images are always top-down (row 0 at top), and RetroArch's own
+	// Vulkan driver ignores hw_render.bottom_left_origin (that flag is for
+	// OpenGL's bottom-left origin only). Cores such as PCSX2/LRPS2 set
+	// bottom_left_origin = true unconditionally for all APIs, so honouring it
+	// here flips their Vulkan and paraLLEl-GS output upside down.
 	const uint8_t* src = (const uint8_t*)mapped;
 	for (unsigned y = 0; y < height; y++)
 	{
 		const uint8_t* row = src + (size_t)y * width * 4;
-		unsigned dst_y = g_hw_cb.bottom_left_origin ? (height - 1 - y) : y;
-		uint32_t* out_row = dest + (size_t)dst_y * width;
+		uint32_t* out_row = dest + (size_t)y * width;
 		if (needs_swap)
 		{
 			for (unsigned x = 0; x < width; x++)

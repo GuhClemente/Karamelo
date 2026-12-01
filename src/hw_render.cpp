@@ -68,6 +68,9 @@ static PFN_glCheckFramebufferStatus  p_glCheckFramebufferStatus = NULL;
 static SDL_Window*  g_gl_window = NULL;
 static SDL_GLContext g_gl_ctx = NULL;
 static bool  g_gl_ready = false;
+static bool  g_gl_is_core_profile = false;
+static int   g_gl_ver_major = 0;
+static int   g_gl_ver_minor = 0;
 
 static GLuint g_fbo = 0;
 static GLuint g_color_tex = 0;
@@ -108,9 +111,24 @@ static void* GlProc(const char* name)
 // kept when destroy_window is false: see the comment in HwInit below.
 static void HwShutdownInternal(bool destroy_window);
 
-bool HwInit()
+static bool HwInitWithProfile(bool want_core_profile, unsigned min_major, unsigned min_minor)
 {
-	if (g_gl_ready) return true;
+	if (g_gl_ready)
+	{
+		const bool ver_ok = !want_core_profile || (min_major == 0) ||
+			(g_gl_ver_major * 10 + g_gl_ver_minor >= (int)min_major * 10 + (int)min_minor);
+		if (g_gl_is_core_profile == want_core_profile && ver_ok)
+			return true;
+
+		// Startup probe (or a prior core) built a different GL profile (e.g.
+		// Compatibility / macOS 2.1 fallback vs Core Profile 3.2+ needed by
+		// PCSX2 / Play! / Dolphin / Citra). Rebuild only the context while
+		// keeping the hidden window on its owning thread.
+		HwLog("trocando perfil OpenGL (%s %d.%d -> %s %u.%u)",
+			g_gl_is_core_profile ? "core" : "compat", g_gl_ver_major, g_gl_ver_minor,
+			want_core_profile ? "core" : "compat", min_major, min_minor);
+		HwShutdownInternal(false);
+	}
 
 	// Enable GPU driver threaded optimizations and persistent shader disk cache
 #ifdef _WIN32
@@ -121,20 +139,11 @@ bool HwInit()
 	setenv("__GL_SHADER_DISK_CACHE", "1", 1);
 #endif
 
-	// The window is created once and then reused for the life of the process.
-	// HwMakeCurrent's recovery path calls HwShutdown()/HwInit() to rebuild a
-	// context that went bad, and it runs on the CORE thread - but SDL only
-	// supports creating and destroying windows on the thread that initialized
-	// its video subsystem (the main thread, in WinMain). The raw CreateWindowExA
-	// this used to use tolerated that; SDL does not. A lost context does not
-	// invalidate the window either, so there was never a reason to recreate it -
-	// only the context below gets rebuilt, and every failure path in this
-	// function tears down exactly what this call created.
 	const bool created_window_here = (g_gl_window == NULL);
 	if (created_window_here)
 	{
 		// A hidden 1x1 window is enough: we never present through GL, we read
-		// the FBO back and let the existing GDI path put it on screen.
+		// the FBO back and let the existing GDI/SDL path put it on screen.
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
 		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
@@ -143,36 +152,53 @@ bool HwInit()
 		if (!g_gl_window) { HwLog("SDL_CreateWindow falhou: %s", SDL_GetError()); return false; }
 	}
 
-	// Cores mix modern shaders with fixed-function calls often enough that a
-	// strict core profile breaks them (flycast for Dreamcast, the GL plugins
-	// for N64) - compatibility profile, highest version that will start.
-	// Unlike raw WGL, SDL_GL_CreateContext negotiates the ARB
-	// create-context-with-attribs path internally - no separate "legacy
-	// context first, just to reach the extension" step is needed here.
-	static const int versions[][2] = { {4,6},{4,5},{4,3},{4,1},{3,3} };
+	// Compatibility profile is the default for cores that mix shaders with
+	// fixed-function calls (Flycast, Mupen64Plus). Cores that explicitly ask
+	// for RETRO_HW_CONTEXT_OPENGL_CORE (PCSX2, Play!, Dolphin, Citra, Hikaru)
+	// get Core Profile 3.2-4.6 so modern drivers (especially macOS / strict
+	// Mesa) do not drop them down to OpenGL 2.1.
+	static const int core_versions[][2]   = { {4,6},{4,5},{4,3},{4,1},{3,3},{3,2} };
+	static const int compat_versions[][2] = { {4,6},{4,5},{4,3},{4,1},{3,3} };
 
 	g_gl_ctx = NULL;
-	for (int i = 0; i < 5 && !g_gl_ctx; i++)
+	bool got_core = false;
+	if (want_core_profile)
 	{
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, versions[i][0]);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, versions[i][1]);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
-		g_gl_ctx = SDL_GL_CreateContext(g_gl_window);
+		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+#ifdef __APPLE__
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG);
+#else
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
+#endif
+		for (int i = 0; i < 6 && !g_gl_ctx; i++)
+		{
+			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, core_versions[i][0]);
+			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, core_versions[i][1]);
+			SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+			g_gl_ctx = SDL_GL_CreateContext(g_gl_window);
+		}
+		if (g_gl_ctx) got_core = true;
 	}
 
 	if (!g_gl_ctx)
 	{
-		// No version/profile combination above would start at all - let the
-		// driver pick whatever it wants as a last resort. Simple cores still
-		// work; the demanding ones will refuse, which is better than crashing.
-		//
-		// SDL_GL_ResetAttributes() first, or this is not a last resort at all:
-		// the attributes set in the loop above persist, so without the reset
-		// this retry asks for exactly the 3.3-compatibility context the final
-		// loop iteration was just refused, and can never succeed where the
-		// loop failed. Depth/stencil/double-buffer are re-applied because the
-		// reset clears those too; they are pixel-format attributes fixed at
-		// window creation, so this only matters if the window is created here.
+		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
+		for (int i = 0; i < 5 && !g_gl_ctx; i++)
+		{
+			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, compat_versions[i][0]);
+			SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, compat_versions[i][1]);
+			SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY);
+			g_gl_ctx = SDL_GL_CreateContext(g_gl_window);
+		}
+	}
+
+	if (!g_gl_ctx)
+	{
 		HwLog("nenhuma versao 4.x/3.3 aceita - tentando contexto padrao do driver");
 		SDL_GL_ResetAttributes();
 		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
@@ -216,10 +242,20 @@ bool HwInit()
 
 	const char* ver = (const char*)glGetString(GL_VERSION);
 	const char* ren = (const char*)glGetString(GL_RENDERER);
-	HwLog("contexto OpenGL criado: %s | %s", ver ? ver : "?", ren ? ren : "?");
+	g_gl_ver_major = 0;
+	g_gl_ver_minor = 0;
+	if (ver) sscanf(ver, "%d.%d", &g_gl_ver_major, &g_gl_ver_minor);
+	g_gl_is_core_profile = got_core;
+	HwLog("contexto OpenGL criado (%s): %s | %s",
+		g_gl_is_core_profile ? "core" : "compat", ver ? ver : "?", ren ? ren : "?");
 
 	g_gl_ready = true;
 	return true;
+}
+
+bool HwInit()
+{
+	return HwInitWithProfile(false, 0, 0);
 }
 
 static void HwShutdownInternal(bool destroy_window)
@@ -231,8 +267,12 @@ static void HwShutdownInternal(bool destroy_window)
 		if (g_fbo && p_glDeleteFramebuffers) p_glDeleteFramebuffers(1, &g_fbo);
 		if (g_depth_rb && p_glDeleteRenderbuffers) p_glDeleteRenderbuffers(1, &g_depth_rb);
 		if (g_color_tex) glDeleteTextures(1, &g_color_tex);
+		if (g_down_fbo && p_glDeleteFramebuffers) p_glDeleteFramebuffers(1, &g_down_fbo);
+		if (g_down_tex) glDeleteTextures(1, &g_down_tex);
 
 		g_fbo = g_depth_rb = g_color_tex = 0;
+		g_down_fbo = g_down_tex = 0;
+		g_down_w = g_down_h = 0;
 
 		SDL_GL_MakeCurrent(g_gl_window, NULL);
 		SDL_GL_DestroyContext(g_gl_ctx);
@@ -242,6 +282,9 @@ static void HwShutdownInternal(bool destroy_window)
 	if (destroy_window && g_gl_window) { SDL_DestroyWindow(g_gl_window); g_gl_window = NULL; }
 
 	g_gl_ready = false;
+	g_gl_is_core_profile = false;
+	g_gl_ver_major = 0;
+	g_gl_ver_minor = 0;
 	g_hw_active = false;
 	g_context_live = false;
 	memset(&g_hw_cb, 0, sizeof(g_hw_cb));
@@ -299,7 +342,9 @@ bool HwMakeCurrent()
 			// supported - see HwInit's own comment. Only the context is
 			// rebuilt, which is all that actually went bad here.
 			HwShutdownInternal(false);
-			if (HwInit() && SDL_GL_MakeCurrent(g_gl_window, g_gl_ctx))
+			if (HwInitWithProfile(saved_cb.context_type == RETRO_HW_CONTEXT_OPENGL_CORE,
+			                      saved_cb.version_major, saved_cb.version_minor) &&
+			    SDL_GL_MakeCurrent(g_gl_window, g_gl_ctx))
 			{
 				g_hw_cb = saved_cb;
 				g_hw_active = true;
@@ -360,7 +405,8 @@ bool HwSetRenderCallback(struct retro_hw_render_callback* cb)
 		return false;
 	}
 
-	if (!HwInit()) return false;
+	const bool want_core = (cb->context_type == RETRO_HW_CONTEXT_OPENGL_CORE);
+	if (!HwInitWithProfile(want_core, cb->version_major, cb->version_minor)) return false;
 	if (!HwMakeCurrent()) return false;
 
 	// A core may ask again after its context is already up - melonDS does,
