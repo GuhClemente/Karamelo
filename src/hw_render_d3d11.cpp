@@ -403,16 +403,15 @@ bool D3D11HwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 
 	unsigned copy_w = width < g_staging_w ? width : g_staging_w;
 	unsigned copy_h = height < g_staging_h ? height : g_staging_h;
-	// See VkHwReadPixels's own comment on this same flag: bottom_left_origin
-	// describes the core's own row order, independent of the graphics API
-	// storing the image, so it needs the same handling here as the GL and
-	// Vulkan paths - folded into this copy pass via the destination row index.
+	// Direct3D 11 textures are always top-down (row 0 at top), and RetroArch's
+	// D3D11 driver ignores hw_render.bottom_left_origin (that flag is for
+	// OpenGL only). Cores such as PCSX2/LRPS2 set bottom_left_origin = true
+	// unconditionally for all APIs, so flipping here would invert them.
 	const uint8_t* src = (const uint8_t*)mapped.pData;
 	for (unsigned y = 0; y < copy_h; y++)
 	{
 		const uint8_t* row = src + (size_t)y * mapped.RowPitch;
-		unsigned dst_y = g_hw_cb.bottom_left_origin ? (copy_h - 1 - y) : y;
-		uint32_t* out_row = dest + (size_t)dst_y * width;
+		uint32_t* out_row = dest + (size_t)y * width;
 		if (needs_swap)
 		{
 			for (unsigned x = 0; x < copy_w; x++)

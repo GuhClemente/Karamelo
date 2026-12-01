@@ -74,7 +74,7 @@ Leia de lá. Valores em 09/09/2026:
 | `APP_SYSTEM_COUNT` | 37 | "37 sistemas" |
 | `APP_CORE_ENGINES` | 42 | "42 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
 | `APP_CORE_FILES` | 43 | **não publique** — é contagem de arquivos, não de emuladores |
-| `APP_VERSION` | 0.987 | prefira ler do `version.json` (seção 3) |
+| `APP_VERSION` | 0.988 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
 porque `n64_parallel.dll` e `n64.dll` são o mesmo arquivo sob dois nomes.
@@ -3136,5 +3136,19 @@ Total: **115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎** (eram 11
 - **Star Fox Enhanced** (`StarFoxEnhanced`, Super Nintendo): o projeto mudou de endereço no GitHub; o link certo agora é `https://github.com/kandowontu2/starfox-enhanced`. Se a página do port apontar para `kandowontu/starfox-enhanced`, troque.
 
 Não anuncie como novidade publicada antes de o `version.json` do site dizer 0.987 (seção 78).
+
+---
+
+## 80. Versão 0.988
+
+**Estado**: preparada em 01/12/2026 com pacote **macOS** (`Karamelo_v0.988_macOS_arm64.tar.gz`) gerado; **Windows**, **Linux** e **deploy de produção** aguardando compilação/publicação. Só anuncie como publicada quando o `version.json` do site disser 0.988.
+Contagens: **37 sistemas, 42 motores; 115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎**.
+
+Novidades para o jogador:
+
+- **PlayStation 2 sem Tela Espelhada ou Invertida**: corrigida a leitura do framebuffer em **Vulkan** (`Vulkan` e `paraLLEl-GS`) e **Direct3D 11**, onde jogos de PS2 (`ParaLLEl PS2` / PCSX2) abriam de ponta-cabeça porque o backend aplicava a inversão de OpenGL sobre imagens já orientadas de cima para baixo.
+- **OpenGL Core Profile e Modo Software no PS2**: cores que pedem `OpenGL Core` (`PCSX2`, `Play!`, `Dolphin`, `Citra`, `Hikaru`) agora recebem contexto Core Profile real (`3.2` a `4.6`), o modo `Software (CPU)` passa o identificador válido `"Software (SW)"` ao PCSX2 e o modo `Auto` no macOS usa Vulkan (MoltenVK) por padrão no PS2.
+
+Não anuncie: as flags `--opt`, `--opt-later`, `--run-seconds` e `--screenshot` adicionadas ao `--core-selftest` no Linux/macOS são ferramentas internas de diagnóstico.
 
 ---
