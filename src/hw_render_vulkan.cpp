@@ -885,7 +885,12 @@ bool VkHwEnsureSurface(unsigned width, unsigned height)
 	VkMemoryRequirements reqs;
 	vkGetBufferMemoryRequirements_(g_device, g_staging_buf, &reqs);
 	uint32_t mem_type = FindMemoryType(reqs.memoryTypeBits,
-		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+	if (mem_type == UINT32_MAX)
+	{
+		mem_type = FindMemoryType(reqs.memoryTypeBits,
+			VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+	}
 	if (mem_type == UINT32_MAX)
 	{
 		VkHwLog("nenhum tipo de memoria host-visible compativel");
