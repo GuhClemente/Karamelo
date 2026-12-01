@@ -3141,7 +3141,7 @@ Não anuncie como novidade publicada antes de o `version.json` do site dizer 0.9
 
 ## 80. Versão 0.988
 
-**Estado**: preparada em 01/12/2026 com pacote **macOS** (`Karamelo_v0.988_macOS_arm64.tar.gz`) gerado; **Windows**, **Linux** e **deploy de produção** aguardando compilação/publicação. Só anuncie como publicada quando o `version.json` do site disser 0.988.
+**Estado**: publicada em produção em 01/12/2026 (**Windows**, **Linux**, **macOS** e ISOs **Karamelo OS Console / Stream v0.988** + guias em PDF).
 Contagens: **37 sistemas, 42 motores; 115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎**.
 
 Novidades para o jogador:
