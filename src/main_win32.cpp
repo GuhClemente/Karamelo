@@ -1821,6 +1821,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		std::vector<const char*> pos;
 		bool input_probe = false;
 		int run_seconds = 0;   // --run-seconds N: keep the game running N s before shutdown
+		double min_fps = 0.0;  // --min-fps F: fail if sustained FPS during run_seconds is below F
+		long max_underruns = -1; // --max-underruns N: fail if audio underruns during run_seconds exceed N
 		std::vector<std::string> opts_later;   // --opt-later key=value: set mid-game (see below)
 		bool want_screenshot = false;
 		int probe_delay_ms = 1500;
@@ -1864,6 +1866,16 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			if (_stricmp(__argv[i], "--run-seconds") == 0 && i + 1 < __argc)
 			{
 				run_seconds = atoi(__argv[++i]);
+				continue;
+			}
+			if (_stricmp(__argv[i], "--min-fps") == 0 && i + 1 < __argc)
+			{
+				min_fps = atof(__argv[++i]);
+				continue;
+			}
+			if (_stricmp(__argv[i], "--max-underruns") == 0 && i + 1 < __argc)
+			{
+				max_underruns = atol(__argv[++i]);
 				continue;
 			}
 			if (_stricmp(__argv[i], "--driver") == 0 && i + 1 < __argc)
@@ -1927,8 +1939,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			log("video: frames=%ld running=%d", frames, running ? 1 : 0);
 		}
 		const bool produced_video = running && frames >= 5;
+		bool perf_fps_ok = true;
+		bool perf_audio_ok = true;
 		if (produced_video && run_seconds > 0)
 		{
+			const long frames_start = CoreGetVideoFrameCount();
+			const long underruns_start = CoreGetAudioUnderruns();
+			const DWORD t_run0 = GetTickCount();
 			// --opt-later: changed halfway through the run, the way a player
 			// changes an option from the menu while the game is going.
 			if (!opts_later.empty())
@@ -1943,7 +1960,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 				}
 			}
 			Sleep((DWORD)run_seconds * (opts_later.empty() ? 1000 : 500));
-			log("rodou %d s: frames=%ld running=%d", run_seconds, CoreGetVideoFrameCount(), CoreIsRunning() ? 1 : 0);
+			const double run_elapsed = (GetTickCount() - t_run0) / 1000.0;
+			const long frames_end = CoreGetVideoFrameCount();
+			const long underruns_delta = CoreGetAudioUnderruns() - underruns_start;
+			const double avg_fps = run_elapsed > 0.0 ? (double)(frames_end - frames_start) / run_elapsed : 0.0;
+			log("rodou %d s: frames=%ld running=%d avg_fps=%.1f underruns=%ld",
+				run_seconds, frames_end, CoreIsRunning() ? 1 : 0, avg_fps, underruns_delta);
+			if (min_fps > 0.0 && avg_fps < min_fps)
+			{
+				perf_fps_ok = false;
+				log("PERF-FAIL: avg_fps=%.1f < min_fps=%.1f", avg_fps, min_fps);
+			}
+			if (max_underruns >= 0 && underruns_delta > max_underruns)
+			{
+				perf_audio_ok = false;
+				log("AUDIO-FAIL: underruns=%ld > max_underruns=%ld", underruns_delta, max_underruns);
+			}
 			if (want_screenshot)
 				log("screenshot: %s", CoreTakeScreenshot() ? "salvo em screenshots/" : "falhou");
 		}
@@ -2042,13 +2074,21 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			}
 		}
 
-		bool pass = started && produced_video && (!has_retry || (retry_started && retry_running));
-		log("RESULT=%s", pass ? (probe_result == PROBE_LEAK ? "INPUT-LEAK" : "PASS") : "FAIL");
+		bool pass = started && produced_video && perf_fps_ok && perf_audio_ok && (!has_retry || (retry_started && retry_running));
+		const char* result_str = !started || !produced_video || (has_retry && (!retry_started || !retry_running)) ? "FAIL"
+			: !perf_fps_ok ? "SLOW"
+			: !perf_audio_ok ? "AUDIO-UNDERRUN"
+			: (probe_result == PROBE_LEAK ? "INPUT-LEAK" : "PASS");
+		log("RESULT=%s", result_str);
 		if (lf) fclose(lf);
 		// 0 = ok, 1 = o core recusou, 5 = abriu mas um toque chegou como outra
 		// coisa, 6 = abriu mas o core nao leu a entrada durante os toques (nao
-		// testado - nao e aprovacao). A bateria le estes codigos.
-		const int code = pass ? (probe_result == PROBE_LEAK ? 5 : probe_result == PROBE_UNTESTED ? 6 : 0) : 1;
+		// testado - nao e aprovacao), 7 = FPS abaixo de --min-fps, 8 = underruns
+		// acima de --max-underruns. A bateria le estes codigos.
+		const int code = (!started || !produced_video || (has_retry && (!retry_started || !retry_running))) ? 1
+			: !perf_fps_ok ? 7
+			: !perf_audio_ok ? 8
+			: (probe_result == PROBE_LEAK ? 5 : probe_result == PROBE_UNTESTED ? 6 : 0);
 		// Mesmo motivo do fim do WinMain: a destruicao estatica da DLL do core
 		// derruba o processo depois do teste terminar, e a bateria leria isso
 		// como crash de um teste que passou. O codigo de saida e preservado,

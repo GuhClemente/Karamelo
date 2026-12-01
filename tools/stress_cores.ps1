@@ -38,7 +38,16 @@ param(
     # que sao justamente onde moram as diferencas entre um core e outro.
     [ValidateRange(-1, 4)]
     [int]$Driver = -1,
-    [switch]$InputProbe
+    [switch]$InputProbe,
+    # --run-seconds / --min-fps / --max-underruns: garante que o core sustenta
+    # FPS e nao estoura underruns de audio apos os primeiros quadros (ex.: bug
+    # de memoria write-combined no Vulkan que derrubava PS2 para 13 FPS).
+    [int]$RunSeconds = 0,
+    [double]$MinFps = 0,
+    [int]$MaxUnderruns = -1,
+    # Compara captura (--screenshot) contra o driver Software (4) para garantir
+    # que nenhum backend HW (GL/Vulkan/D3D11) inverteu o quadro verticalmente.
+    [switch]$VerifyOrientation
 )
 
 $ErrorActionPreference = "Stop"
@@ -212,6 +221,9 @@ foreach ($t in $targets) {
         $argLine = '--core-selftest "{0}" "{1}" "{0}" "{1}"' -f $t.Dll, $t.Rom
         if ($Driver -ge 0) { $argLine += ' --driver ' + $Driver }
         if ($InputProbe) { $argLine += ' --input-probe' }
+        if ($RunSeconds -gt 0) { $argLine += ' --run-seconds ' + $RunSeconds }
+        if ($MinFps -gt 0) { $argLine += ' --min-fps ' + $MinFps }
+        if ($MaxUnderruns -ge 0) { $argLine += ' --max-underruns ' + $MaxUnderruns }
         $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $app -PassThru -WindowStyle Hidden `
              -ArgumentList $argLine
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
@@ -224,12 +236,60 @@ foreach ($t in $targets) {
             1 { $marks += "F"; Write-Host -NoNewline "F" -ForegroundColor Yellow; if ($worst -eq "PASS") { $worst = "FAIL" } }
             5 { $marks += "I"; Write-Host -NoNewline "I" -ForegroundColor Red; if ($worst -eq "PASS" -or $worst -eq "FAIL") { $worst = "INPUT" } }
             6 { $marks += "?"; Write-Host -NoNewline "?" -ForegroundColor DarkYellow; if ($worst -eq "PASS") { $worst = "UNTESTED" } }
+            7 { $marks += "S"; Write-Host -NoNewline "S" -ForegroundColor Red; if ($worst -eq "PASS" -or $worst -eq "FAIL") { $worst = "SLOW" } }
+            8 { $marks += "A"; Write-Host -NoNewline "A" -ForegroundColor Red; if ($worst -eq "PASS" -or $worst -eq "FAIL") { $worst = "AUDIO" } }
             default {
                 $marks += "X"
                 Write-Host -NoNewline "X" -ForegroundColor Red
                 $worst  = "CRASH"
                 $codes  = if ($codes) { $codes } else { @{} }
                 $codes[$t.Sys] = ("0x{0:X8}" -f $p.ExitCode)
+            }
+        }
+    }
+
+    if ($VerifyOrientation -and $worst -eq "PASS") {
+        $ssDir = Join-Path $app "screenshots"
+        $refDrv = 4
+        $testDrv = if ($Driver -ge 0) { $Driver } else { 1 }
+        if ($testDrv -ne $refDrv) {
+            $sec = if ($RunSeconds -gt 0) { $RunSeconds } elseif ($testDrv -eq 2) { 24 } else { 7 }
+            $snap = {
+                param([int]$drv, [int]$s)
+                $before = Get-ChildItem $ssDir -Filter "*.bmp" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty Name
+                $a = '--core-selftest "{0}" "{1}" --driver {2} --run-seconds {3} --screenshot' -f $t.Dll, $t.Rom, $drv, $s
+                $sp = Start-Process -FilePath $exe.FullName -WorkingDirectory $app -PassThru -WindowStyle Hidden -ArgumentList $a
+                $null = $sp.WaitForExit($TimeoutSec * 1000)
+                if ($sp.ExitCode -ne 0) { return $null }
+                $after = Get-ChildItem $ssDir -Filter "*.bmp" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+                if ($after -and $after.Name -ne $before) { return $after.FullName }
+                return $null
+            }
+            $refBmp = & $snap $refDrv 7
+            $tstBmp = & $snap $testDrv $sec
+            if ($refBmp -and $tstBmp) {
+                $py = @"
+import numpy as np
+from PIL import Image
+r = np.asarray(Image.open(r'$refBmp').convert('RGB'), dtype=np.float32)
+t = np.asarray(Image.open(r'$tstBmp').convert('RGB'), dtype=np.float32)
+if r.shape != t.shape:
+    t = np.asarray(Image.fromarray(t.astype(np.uint8)).resize((r.shape[1], r.shape[0])), dtype=np.float32)
+rm, tm = float(r.mean()), float(t.mean())
+if rm > 3.0 and tm > 3.0 and abs(r.max() - r.min()) > 10.0:
+    norm_err = float(np.mean(np.abs(r - t)))
+    flip_err = float(np.mean(np.abs(r - t[::-1, :, :])))
+    if flip_err < norm_err * 0.75:
+        print(f'FLIP norm={norm_err:.1f} flip={flip_err:.1f}')
+        raise SystemExit(9)
+print(f'OK norm={norm_err:.1f} flip={flip_err:.1f}')
+"@
+                $null = $py | python - 2>&1
+                if ($LASTEXITCODE -eq 9) {
+                    $marks += "V"
+                    Write-Host -NoNewline "V" -ForegroundColor Red
+                    $worst = "FLIP"
+                }
             }
         }
     }
@@ -251,7 +311,10 @@ Write-Host ""
 
 $crash = @($results | Where-Object { $_.Resultado -eq "CRASH" -or $_.Resultado -eq "TIMEOUT" })
 $fail  = @($results | Where-Object { $_.Resultado -eq "FAIL" })
-$leak = @($results | Where-Object { $_.Resultado -eq "INPUT" })
+$leak  = @($results | Where-Object { $_.Resultado -eq "INPUT" })
+$slow  = @($results | Where-Object { $_.Resultado -eq "SLOW" })
+$audio = @($results | Where-Object { $_.Resultado -eq "AUDIO" })
+$flip  = @($results | Where-Object { $_.Resultado -eq "FLIP" })
 $untested = @($results | Where-Object { $_.Resultado -eq "UNTESTED" })
 
 Write-Host ("  {0} sistemas ok, {1} com recusa, {2} derrubaram ou travaram o processo" -f
@@ -289,4 +352,4 @@ if ($pulados.Count) {
 }
 
 Write-Host ""
-if ($crash.Count) { exit 2 } elseif ($fail.Count -or $leak.Count) { exit 1 } else { exit 0 }
+if ($crash.Count) { exit 2 } elseif ($fail.Count -or $leak.Count -or $slow.Count -or $audio.Count -or $flip.Count) { exit 1 } else { exit 0 }
