@@ -2392,7 +2392,7 @@ static bool CB_Environment(unsigned cmd, void* data)
 					return found;
 				};
 				if (drv == 2 && VkHwIsAvailable()) var->value = "Vulkan";
-				else if (drv == 3 && D3D11HwIsAvailable()) var->value = has_raw_opt("Direct3D 11") ? "Direct3D 11" : "Direct3D11";
+				else if (drv == 3 && D3D11HwIsAvailable()) var->value = has_raw_opt("Direct3D 11") ? "Direct3D 11" : (has_raw_opt("D3D11") ? "D3D11" : "Direct3D11");
 				else if (drv == 1 && HwGlProbed()) var->value = "OpenGL";
 				else if (drv == 4) var->value = has_raw_opt("Software (SW)") ? "Software (SW)" : "Software";
 #ifdef __APPLE__

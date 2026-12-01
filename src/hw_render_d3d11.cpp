@@ -49,8 +49,11 @@ static bool D3D11HwInit()
 {
 	if (g_d3d11_ready) return true;
 
+	// Request 11.0 (SM 5.0) rather than 11.1: PCSX2/LRPS2 GSDevice11 only
+	// maps 10_0/10_1/11_0 and falls through to SM 5.1 (vs_5_1/ps_5_1) on 11_1,
+	// which D3D11 CreateVertexShader rejects. ID3D11Device1 QI still works on 11_0.
 	D3D_FEATURE_LEVEL levels[] = {
-		D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0,
+		D3D_FEATURE_LEVEL_11_0,
 		D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0
 	};
 
