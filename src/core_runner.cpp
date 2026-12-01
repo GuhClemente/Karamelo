@@ -599,6 +599,7 @@ static int16_t  g_hist_r[4] = { 0, 0, 0, 0 };
 static bool     audio_initialized = false;
 static volatile LONG g_startup_mute_samples = 0;
 static volatile LONG g_audio_underrun_count = 0; // incremented by audio thread, read by PERF log
+static volatile LONG g_audio_underrun_total = 0; // monotonic counter for selftest perf checks
 
 // Set once SendAudioSamples has ever pushed real frames from the core into
 // the ring buffer for the current game; reset on every load. A handful of
@@ -944,7 +945,10 @@ static DWORD WINAPI AudioThreadProc(LPVOID lpParam)
 					// out the [PERF] log's underrun count with tens of
 					// thousands of false hits during every boot.
 					if (InterlockedCompareExchange(&g_core_ever_produced_audio, 0, 0))
+					{
 						InterlockedIncrement(&g_audio_underrun_count);
+						InterlockedIncrement(&g_audio_underrun_total);
+					}
 					pass_underran = true;
 					s_hold_l = (int16_t)(s_hold_l * 63 / 64);
 					s_hold_r = (int16_t)(s_hold_r * 63 / 64);
@@ -5109,6 +5113,7 @@ bool CoreRequestLoad(const char* rom_path, const char* core_dll_hint)
 }
 
 long CoreGetVideoFrameCount() { return g_video_diag_frames; }
+long CoreGetAudioUnderruns() { return (long)InterlockedCompareExchange(&g_audio_underrun_total, 0, 0); }
 
 bool CoreIsLoading()
 {
