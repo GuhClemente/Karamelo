@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 // O SEH e uma extensao da Microsoft. Fora dela, a tentativa vira execucao
@@ -108,6 +109,53 @@ static PFN_vkFreeMemory                 vkFreeMemory_ = NULL;
 static PFN_vkBindBufferMemory           vkBindBufferMemory_ = NULL;
 static PFN_vkMapMemory                  vkMapMemory_ = NULL;
 static PFN_vkUnmapMemory                vkUnmapMemory_ = NULL;
+static PFN_vkCreateImage                vkCreateImage_ = NULL;
+static PFN_vkDestroyImage               vkDestroyImage_ = NULL;
+
+static std::mutex g_image_extents_mutex;
+static std::unordered_map<uint64_t, VkExtent2D> g_image_extents;
+static bool g_device_lost = false;
+
+static void ClearTrackedImageExtents()
+{
+	std::lock_guard<std::mutex> lk(g_image_extents_mutex);
+	g_image_extents.clear();
+}
+
+static VKAPI_ATTR VkResult VKAPI_CALL VkCreateImageWrapper(
+	VkDevice device, const VkImageCreateInfo* pCreateInfo,
+	const VkAllocationCallbacks* pAllocator, VkImage* pImage)
+{
+	if (!vkCreateImage_) return VK_ERROR_INITIALIZATION_FAILED;
+	VkResult r = vkCreateImage_(device, pCreateInfo, pAllocator, pImage);
+	if (r == VK_SUCCESS && pImage && *pImage != VK_NULL_HANDLE && pCreateInfo)
+	{
+		std::lock_guard<std::mutex> lk(g_image_extents_mutex);
+		g_image_extents[(uint64_t)*pImage] = { pCreateInfo->extent.width, pCreateInfo->extent.height };
+	}
+	return r;
+}
+
+static VKAPI_ATTR void VKAPI_CALL VkDestroyImageWrapper(
+	VkDevice device, VkImage image, const VkAllocationCallbacks* pAllocator)
+{
+	if (image != VK_NULL_HANDLE)
+	{
+		std::lock_guard<std::mutex> lk(g_image_extents_mutex);
+		g_image_extents.erase((uint64_t)image);
+	}
+	if (vkDestroyImage_) vkDestroyImage_(device, image, pAllocator);
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL VkWrappedGetDeviceProcAddr(VkDevice device, const char* pName)
+{
+	if (pName)
+	{
+		if (strcmp(pName, "vkCreateImage") == 0) return (PFN_vkVoidFunction)VkCreateImageWrapper;
+		if (strcmp(pName, "vkDestroyImage") == 0) return (PFN_vkVoidFunction)VkDestroyImageWrapper;
+	}
+	return vkGetDeviceProcAddr_ ? vkGetDeviceProcAddr_(device, pName) : NULL;
+}
 
 // ---------------------------------------------------------------------------
 // State
@@ -243,7 +291,8 @@ static uint32_t VkCb_GetSyncIndexMask(void* handle)
 static void VkCb_SetCommandBuffers(void* handle, uint32_t num_cmd, const VkCommandBuffer* cmd)
 {
 	(void)handle;
-	g_pending_core_cmds.assign(cmd, cmd + num_cmd);
+	if (!cmd || num_cmd == 0) return;
+	g_pending_core_cmds.insert(g_pending_core_cmds.end(), cmd, cmd + num_cmd);
 }
 
 static void VkCb_WaitSyncIndex(void* handle)
@@ -328,6 +377,8 @@ static bool LoadDeviceFunctions()
 	vkBindBufferMemory_ = (PFN_vkBindBufferMemory)VkGetDeviceProc("vkBindBufferMemory");
 	vkMapMemory_ = (PFN_vkMapMemory)VkGetDeviceProc("vkMapMemory");
 	vkUnmapMemory_ = (PFN_vkUnmapMemory)VkGetDeviceProc("vkUnmapMemory");
+	vkCreateImage_ = (PFN_vkCreateImage)VkGetDeviceProc("vkCreateImage");
+	vkDestroyImage_ = (PFN_vkDestroyImage)VkGetDeviceProc("vkDestroyImage");
 
 	return vkDestroyDevice_ && vkGetDeviceQueue_ && vkDeviceWaitIdle_ && vkCreateCommandPool_ &&
 	       vkDestroyCommandPool_ && vkAllocateCommandBuffers_ && vkFreeCommandBuffers_ &&
@@ -669,7 +720,7 @@ static bool VkHwEnsureDevice()
 	g_iface.instance = g_instance;
 	g_iface.gpu = g_gpu;
 	g_iface.device = g_device;
-	g_iface.get_device_proc_addr = vkGetDeviceProcAddr_;
+	g_iface.get_device_proc_addr = VkWrappedGetDeviceProcAddr;
 	g_iface.get_instance_proc_addr = vkGetInstanceProcAddr_;
 	g_iface.queue = g_queue;
 	g_iface.queue_index = g_queue_family;
@@ -744,6 +795,8 @@ void VkHwShutdown()
 	g_pending_num_semaphores = 0;
 	g_pending_signal_semaphore = VK_NULL_HANDLE;
 	g_pending_core_cmds.clear();
+	ClearTrackedImageExtents();
+	g_device_lost = false;
 	memset(&g_hw_cb, 0, sizeof(g_hw_cb));
 }
 
@@ -1069,31 +1122,63 @@ void VkHwContextDestroy()
 bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 {
 	if (!g_vk_ready || !dest) return false;
-	if (width == 0 || height == 0) return false;
-	if (!g_pending_image_valid || g_pending_image.create_info.image == VK_NULL_HANDLE) return false;
-	if (!VkHwEnsureSurface(width, height)) return false;
+	if (width == 0 || height == 0 || !g_pending_image_valid || g_pending_image.create_info.image == VK_NULL_HANDLE)
+	{
+		g_pending_core_cmds.clear();
+		g_pending_num_semaphores = 0;
+		g_pending_signal_semaphore = VK_NULL_HANDLE;
+		g_pending_image_valid = false;
+		return false;
+	}
+	if (!VkHwEnsureSurface(width, height))
+	{
+		g_pending_core_cmds.clear();
+		g_pending_num_semaphores = 0;
+		g_pending_signal_semaphore = VK_NULL_HANDLE;
+		g_pending_image_valid = false;
+		return false;
+	}
 
 	g_queue_lock.lock();
+
+	uint32_t copy_w = width;
+	uint32_t copy_h = height;
+	VkImage src_image = g_pending_image.create_info.image;
+	{
+		std::lock_guard<std::mutex> lk(g_image_extents_mutex);
+		auto it_ext = g_image_extents.find((uint64_t)src_image);
+		if (it_ext != g_image_extents.end())
+		{
+			if (it_ext->second.width > 0 && copy_w > it_ext->second.width)
+			{
+				VkHwLog("clamp largura Vulkan: %u -> %u", copy_w, it_ext->second.width);
+				copy_w = it_ext->second.width;
+			}
+			if (it_ext->second.height > 0 && copy_h > it_ext->second.height)
+			{
+				VkHwLog("clamp altura Vulkan: %u -> %u", copy_h, it_ext->second.height);
+				copy_h = it_ext->second.height;
+			}
+		}
+	}
 
 	vkResetCommandBuffer_(g_cmd_buf, 0);
 	VkCommandBufferBeginInfo begin_info = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
 	begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 	vkBeginCommandBuffer_(g_cmd_buf, &begin_info);
 
-	VkImage src_image = g_pending_image.create_info.image;
 	VkImageLayout orig_layout = g_pending_image.image_layout;
+	VkImageLayout restore_layout = (orig_layout == VK_IMAGE_LAYOUT_UNDEFINED)
+		? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+		: orig_layout;
 
-	// Ownership transfer between queue families is a two-part protocol the
-	// core is expected to drive (see the long comment on set_image in
-	// libretro_vulkan.h); when the image already belongs to our own queue
-	// family (by far the common case - a core using a single queue for
-	// everything) no acquire/release is needed at all, so that is the only
-	// case handled here for this first pass.
 	uint32_t src_family = g_pending_src_queue_family;
 	if (src_family == g_queue_family) src_family = VK_QUEUE_FAMILY_IGNORED;
 
+	// Use ALL_COMMANDS_BIT and MEMORY_WRITE_BIT so compute/transfer work from
+	// cores like PCSX2/LRPS2 is fully synchronized before transfer readback.
 	VkImageMemoryBarrier to_src = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
-	to_src.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+	to_src.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
 	to_src.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
 	to_src.oldLayout = orig_layout;
 	to_src.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -1102,37 +1187,34 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	to_src.image = src_image;
 	to_src.subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
 	vkCmdPipelineBarrier_(g_cmd_buf,
-		VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+		VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
 		0, 0, NULL, 0, NULL, 1, &to_src);
 
 	VkBufferImageCopy region = { 0 };
+	region.bufferRowLength = (copy_w < width) ? width : 0;
 	region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
-	region.imageExtent = { width, height, 1 };
+	region.imageExtent = { copy_w, copy_h, 1 };
 	vkCmdCopyImageToBuffer_(g_cmd_buf, src_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 		g_staging_buf, 1, &region);
 
-	// Restore the layout the core had it in - it owns this image and expects
-	// to find it the way it left it, the same courtesy the OpenGL path pays
-	// by never leaving core-owned state behind it.
+	// Restore the layout (and queue ownership if acquired) across all command stages.
 	VkImageMemoryBarrier restore = to_src;
 	restore.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-	restore.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+	restore.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
 	restore.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-	restore.newLayout = orig_layout;
-	restore.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-	restore.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+	restore.newLayout = restore_layout;
+	restore.srcQueueFamilyIndex = src_family == VK_QUEUE_FAMILY_IGNORED ? VK_QUEUE_FAMILY_IGNORED : g_queue_family;
+	restore.dstQueueFamilyIndex = src_family;
 	vkCmdPipelineBarrier_(g_cmd_buf,
-		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT,
+		VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
 		0, 0, NULL, 0, NULL, 1, &restore);
 
 	vkEndCommandBuffer_(g_cmd_buf);
 
-	// set_command_buffers requires these to be submitted before anything
-	// else this frame; appending ours directly onto g_pending_core_cmds (then
-	// submitting that vector's own storage) folds them into the same
-	// submission without a second vkQueueSubmit, and without allocating a
-	// fresh copy of it every single frame the way a separate submit_bufs
-	// vector did.
+	// libretro_vulkan.h: when set_command_buffers is used, semaphores in
+	// set_image are ignored because pipeline barriers synchronize core & frontend.
+	if (!g_pending_core_cmds.empty())
+		g_pending_num_semaphores = 0;
 	g_pending_core_cmds.push_back(g_cmd_buf);
 
 	VkSemaphore signal_sems[1];
@@ -1144,11 +1226,8 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 		g_pending_signal_semaphore = VK_NULL_HANDLE;
 	}
 
-	// Fixed-size, matching g_pending_semaphores' own 8-slot cap: every wait
-	// semaphore here waits on the same stage, so there is nothing a per-frame
-	// heap allocation would buy over a small stack array.
 	VkPipelineStageFlags wait_stages[8];
-	for (uint32_t i = 0; i < g_pending_num_semaphores; ++i) wait_stages[i] = VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT;
+	for (uint32_t i = 0; i < g_pending_num_semaphores; ++i) wait_stages[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
 
 	VkSubmitInfo submit = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
 	submit.waitSemaphoreCount = g_pending_num_semaphores;
@@ -1163,28 +1242,37 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	VkResult submit_result = vkQueueSubmit_(g_queue, 1, &submit, g_fence);
 	g_pending_core_cmds.clear();
 	g_pending_num_semaphores = 0;
-
-	// Destrava o mutex da fila logo apos a submissao para liberar outras threads
-	// do core em vez de bloquear o lock durante a espera da fence.
 	g_queue_lock.unlock();
 
 	if (submit_result != VK_SUCCESS)
 	{
 		VkHwLog("vkQueueSubmit falhou (%d)", (int)submit_result);
 		g_pending_image_valid = false;
+		if (submit_result == VK_ERROR_DEVICE_LOST)
+		{
+			VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) - encerrando submissoes neste contexto");
+			g_vk_ready = false;
+			g_device_lost = true;
+		}
 		return false;
 	}
 
-	// Synchronous on purpose for this first pass: simpler and safer than a
-	// multi-frame-in-flight scheme, at the cost of a small CPU stall waiting
-	// for the GPU every frame - the same trade-off HwReadPixels's single GL
-	// glReadPixels call already makes.
-	if (vkWaitForFences_(g_device, 1, &g_fence, VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+	VkResult wait_result = vkWaitForFences_(g_device, 1, &g_fence, VK_TRUE, UINT64_MAX);
+	if (wait_result != VK_SUCCESS)
 	{
-		VkHwLog("vkWaitForFences falhou");
+		VkHwLog("vkWaitForFences falhou (%d)", (int)wait_result);
 		g_pending_image_valid = false;
+		if (wait_result == VK_ERROR_DEVICE_LOST)
+		{
+			VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) na fence - encerrando submissoes neste contexto");
+			g_vk_ready = false;
+			g_device_lost = true;
+		}
 		return false;
 	}
+
+	if (copy_w < width || copy_h < height)
+		memset(dest, 0, (size_t)width * height * 4);
 
 	void* mapped = NULL;
 	if (vkMapMemory_(g_device, g_staging_mem, 0, (VkDeviceSize)width * height * 4, 0, &mapped) != VK_SUCCESS || !mapped)
@@ -1209,13 +1297,13 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	// bottom_left_origin = true unconditionally for all APIs, so honouring it
 	// here flips their Vulkan and paraLLEl-GS output upside down.
 	const uint8_t* src = (const uint8_t*)mapped;
-	for (unsigned y = 0; y < height; y++)
+	for (unsigned y = 0; y < copy_h; y++)
 	{
 		const uint8_t* row = src + (size_t)y * width * 4;
 		uint32_t* out_row = dest + (size_t)y * width;
 		if (needs_swap)
 		{
-			for (unsigned x = 0; x < width; x++)
+			for (unsigned x = 0; x < copy_w; x++)
 			{
 				uint8_t r = row[x * 4 + 0], g = row[x * 4 + 1], b = row[x * 4 + 2];
 				out_row[x] = ((uint32_t)b) | ((uint32_t)g << 8) | ((uint32_t)r << 16);
@@ -1223,7 +1311,7 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 		}
 		else
 		{
-			memcpy(out_row, row, (size_t)width * 4);
+			memcpy(out_row, row, (size_t)copy_w * 4);
 		}
 	}
 
@@ -1231,4 +1319,53 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 
 	g_pending_image_valid = false;
 	return true;
+}
+
+void VkHwFlushPending()
+{
+	if (!g_vk_ready) return;
+	if (g_pending_core_cmds.empty() && g_pending_signal_semaphore == VK_NULL_HANDLE && g_pending_num_semaphores == 0)
+		return;
+
+	g_queue_lock.lock();
+	if (!g_pending_core_cmds.empty())
+		g_pending_num_semaphores = 0;
+
+	VkSemaphore signal_sems[1];
+	uint32_t signal_count = 0;
+	if (g_pending_signal_semaphore != VK_NULL_HANDLE)
+	{
+		signal_sems[0] = g_pending_signal_semaphore;
+		signal_count = 1;
+		g_pending_signal_semaphore = VK_NULL_HANDLE;
+	}
+
+	VkPipelineStageFlags wait_stages[8];
+	for (uint32_t i = 0; i < g_pending_num_semaphores; ++i) wait_stages[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+
+	VkSubmitInfo submit = { VK_STRUCTURE_TYPE_SUBMIT_INFO };
+	submit.waitSemaphoreCount = g_pending_num_semaphores;
+	submit.pWaitSemaphores = g_pending_num_semaphores ? g_pending_semaphores : NULL;
+	submit.pWaitDstStageMask = g_pending_num_semaphores ? wait_stages : NULL;
+	submit.commandBufferCount = (uint32_t)g_pending_core_cmds.size();
+	submit.pCommandBuffers = submit.commandBufferCount ? g_pending_core_cmds.data() : NULL;
+	submit.signalSemaphoreCount = signal_count;
+	submit.pSignalSemaphores = signal_count ? signal_sems : NULL;
+
+	VkResult sr = vkQueueSubmit_(g_queue, 1, &submit, VK_NULL_HANDLE);
+	g_pending_core_cmds.clear();
+	g_pending_num_semaphores = 0;
+	g_queue_lock.unlock();
+
+	if (sr == VK_ERROR_DEVICE_LOST)
+	{
+		VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) em flush - encerrando submissoes neste contexto");
+		g_vk_ready = false;
+		g_device_lost = true;
+	}
+}
+
+bool VkHwIsDeviceLost()
+{
+	return g_device_lost;
 }

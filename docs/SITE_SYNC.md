@@ -74,7 +74,7 @@ Leia de lá. Valores em 09/09/2026:
 | `APP_SYSTEM_COUNT` | 37 | "37 sistemas" |
 | `APP_CORE_ENGINES` | 42 | "42 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
 | `APP_CORE_FILES` | 43 | **não publique** — é contagem de arquivos, não de emuladores |
-| `APP_VERSION` | 0.988 | prefira ler do `version.json` (seção 3) |
+| `APP_VERSION` | 0.989 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
 porque `n64_parallel.dll` e `n64.dll` são o mesmo arquivo sob dois nomes.
@@ -3152,3 +3152,17 @@ Novidades para o jogador:
 Não anuncie: as flags `--opt`, `--opt-later`, `--run-seconds` e `--screenshot` adicionadas ao `--core-selftest` no Linux/macOS são ferramentas internas de diagnóstico.
 
 ---
+
+## 81. Versão 0.989
+
+**Estado**: preparada no código em 03/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.989`).
+Contagens: **37 sistemas, 42 motores; 115 ports — 115 Windows 🪟, 73 Linux 🐧, 52 macOS 🍎**.
+
+Novidades para o jogador:
+
+- **PlayStation 2 em Direct3D 11 corrigido (Windows)**: corrigida a opção `pcsx2_renderer` para passar `"D3D11"` corretamente ao `ParaLLEl PS2` e ajustada a criação de dispositivo D3D11 para Feature Level `11_0` (`SM 5.0`), evitando o erro de shader `5.1` que impedia a criação de vídeo no Direct3D 11.
+- **Vulkan a 60 FPS e áudio sem picotar**: o buffer de leitura do Vulkan agora prioriza memória `HOST_CACHED` em vez de memória *write-combined* sem cache de leitura, eliminando quedas de 60 FPS para ~13 FPS (e *underruns* de áudio) em jogos pesados de PS2 como *Legacy of Kain: Defiance*.
+- **Estabilidade do Vulkan em cutscenes e troca de resolução**: corrigido o acúmulo de command buffers (`set_command_buffers`), o consumo de semáforos em frames duplicados, o rastreamento de tamanho real de `VkImage` e adicionada recuperação automática para OpenGL preservando o estado caso o driver Vulkan perca o dispositivo (`VK_ERROR_DEVICE_LOST`).
+
+NÃ£o anuncie: as flags `--min-fps`, `--max-underruns`, `-RunSeconds`, `-MinFps`, `-MaxUnderruns` e `-VerifyOrientation` no `--core-selftest` e `stress_cores.ps1` sÃ£o ferramentas internas de teste.
+

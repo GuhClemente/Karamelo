@@ -2825,13 +2825,21 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 		}
 	}
 
-	if (width == 0 || height == 0) return;
+	if (width == 0 || height == 0)
+	{
+		if (VkHwIsActive()) VkHwFlushPending();
+		return;
+	}
 
 	// RETRO_HW_FRAME_BUFFER_VALID means "the frame is on the GPU, in the FBO I
 	// handed you". This used to be discarded along with NULL, which is why a
 	// hardware-rendered core could never show anything.
 	const bool from_gpu = (data == RETRO_HW_FRAME_BUFFER_VALID);
-	if (!from_gpu && (!data || data == (void*)1)) return;
+	if (!from_gpu && (!data || data == (void*)1))
+	{
+		if (VkHwIsActive()) VkHwFlushPending();
+		return;
+	}
 
 	// What the core drew (src) and what is read back (width x height): the
 	// same, except a GPU frame too big for the buffers, which is scaled down
@@ -6753,6 +6761,20 @@ struct XSample { int x0, x1; uint8_t w; uint8_t wsoft; };
 
 void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, int filter_mode)
 {
+	static std::atomic<bool> s_vk_recovering{ false };
+	if (VkHwIsDeviceLost() && CoreIsRunning() && !CoreIsLoading() && !s_vk_recovering.exchange(true))
+	{
+		EnterCriticalSection(&name_lock);
+		std::string rom = s_active_rom_path;
+		std::string core = s_active_core_path;
+		LeaveCriticalSection(&name_lock);
+		CoreLogPrintf(RETRO_LOG_WARN, "[HW-VK] VK_ERROR_DEVICE_LOST detectado - tentando reabrir em OpenGL preservando estado");
+		MenuSetVideoDriverForSelftest(1);
+		bool reopened = (!rom.empty() && !core.empty()) && CoreReopenKeepingState(rom.c_str(), core.c_str());
+		CoreSetToast(reopened ? "VULKAN CAIU NA GPU - CONTINUANDO EM OPENGL" : "VULKAN CAIU NA GPU - TROQUE PARA OPENGL", 240);
+		s_vk_recovering.store(false);
+		return;
+	}
 	// Cost of the filter itself, so a slow game can be blamed on the right
 	// thing: the core emulating, or us painting.
 	LARGE_INTEGER t_begin;
