@@ -3164,5 +3164,5 @@ Novidades para o jogador:
 - **Vulkan a 60 FPS e áudio sem picotar**: o buffer de leitura do Vulkan agora prioriza memória `HOST_CACHED` em vez de memória *write-combined* sem cache de leitura, eliminando quedas de 60 FPS para ~13 FPS (e *underruns* de áudio) em jogos pesados de PS2 como *Legacy of Kain: Defiance*.
 - **Estabilidade do Vulkan em cutscenes e troca de resolução**: corrigido o acúmulo de command buffers (`set_command_buffers`), o consumo de semáforos em frames duplicados, o rastreamento de tamanho real de `VkImage` e adicionada recuperação automática para OpenGL preservando o estado caso o driver Vulkan perca o dispositivo (`VK_ERROR_DEVICE_LOST`).
 
-NÃ£o anuncie: as flags `--min-fps`, `--max-underruns`, `-RunSeconds`, `-MinFps`, `-MaxUnderruns` e `-VerifyOrientation` no `--core-selftest` e `stress_cores.ps1` sÃ£o ferramentas internas de teste.
+Não anuncie: as flags `--min-fps`, `--max-underruns`, `-RunSeconds`, `-MinFps`, `-MaxUnderruns` e `-VerifyOrientation` no `--core-selftest` e `stress_cores.ps1` são ferramentas internas de teste.
 
