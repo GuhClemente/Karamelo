@@ -6762,16 +6762,25 @@ struct XSample { int x0, x1; uint8_t w; uint8_t wsoft; };
 void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, int filter_mode)
 {
 	static std::atomic<bool> s_vk_recovering{ false };
-	if (VkHwIsDeviceLost() && CoreIsRunning() && !CoreIsLoading() && !s_vk_recovering.exchange(true))
+	if (CoreIsRunning() && !CoreIsLoading() && VkHwConsumeDeviceLost() && !s_vk_recovering.exchange(true))
 	{
 		EnterCriticalSection(&name_lock);
 		std::string rom = s_active_rom_path;
 		std::string core = s_active_core_path;
 		LeaveCriticalSection(&name_lock);
-		CoreLogPrintf(RETRO_LOG_WARN, "[HW-VK] VK_ERROR_DEVICE_LOST detectado - tentando reabrir em OpenGL preservando estado");
-		MenuSetVideoDriverForSelftest(1);
+#ifdef __APPLE__
+		const int fallback_drv = 4; // Software (Apple GL 4.1 lacks GL_ARB_shading_language_420pack for PCSX2)
+		const char* ok_toast = "VULKAN CAIU NA GPU - CONTINUANDO EM SOFTWARE";
+		const char* fail_toast = "VULKAN CAIU NA GPU - TROQUE PARA SOFTWARE";
+#else
+		const int fallback_drv = 1; // OpenGL
+		const char* ok_toast = "VULKAN CAIU NA GPU - CONTINUANDO EM OPENGL";
+		const char* fail_toast = "VULKAN CAIU NA GPU - TROQUE PARA OPENGL";
+#endif
+		CoreLogPrintf(RETRO_LOG_WARN, "[HW-VK] VK_ERROR_DEVICE_LOST detectado - tentando reabrir no driver %d preservando estado", fallback_drv);
+		MenuSetVideoDriverForSelftest(fallback_drv);
 		bool reopened = (!rom.empty() && !core.empty()) && CoreReopenKeepingState(rom.c_str(), core.c_str());
-		CoreSetToast(reopened ? "VULKAN CAIU NA GPU - CONTINUANDO EM OPENGL" : "VULKAN CAIU NA GPU - TROQUE PARA OPENGL", 240);
+		CoreSetToast(reopened ? ok_toast : fail_toast, 240);
 		s_vk_recovering.store(false);
 		return;
 	}
