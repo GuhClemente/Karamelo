@@ -46,6 +46,8 @@ bool VkHwContextReset();
 void VkHwContextDestroy();
 void VkHwSetSkipContextDestroy(bool skip);
 bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height);
+void VkHwFlushPending();
+bool VkHwIsDeviceLost();
 void VkHwShutdown();
 
 #endif
