@@ -3207,8 +3207,12 @@ static void PollLocalInput(void)
 				// the physical sticks are read further down.
 				int stick = InputBindAnalogStick(bind);
 				int axis  = InputBindAnalogAxis(bind);
+				// InputBindAnalogSign uses +1 = up, -1 = down, while Libretro
+				// RETRO_DEVICE_ANALOG Y uses -32767 = up, +32767 = down.
+				int sign  = InputBindAnalogSign(bind);
+				if (axis == 1) sign = -sign;
 				int val   = analog_sticks[pad][stick][axis]
-				          + InputBindAnalogSign(bind) * 32767;
+				          + sign * 32767;
 				if (val < -32767) val = -32767; else if (val > 32767) val = 32767;
 				analog_sticks[pad][stick][axis] = (int16_t)val;
 			}
@@ -3278,7 +3282,10 @@ static void PollLocalInput(void)
 			// is what a real stick does when centred.
 			int stick = InputBindAnalogStick(bind);
 			int axis  = InputBindAnalogAxis(bind);
+			// InputBindAnalogSign uses +1 = up, -1 = down, while Libretro
+			// RETRO_DEVICE_ANALOG Y uses -32767 = up, +32767 = down.
 			int sign  = InputBindAnalogSign(bind);
+			if (axis == 1) sign = -sign;
 			int cur   = analog_sticks[0][stick][axis];
 			int val   = cur + sign * 32767;
 			if (val < -32767) val = -32767; else if (val > 32767) val = 32767;
