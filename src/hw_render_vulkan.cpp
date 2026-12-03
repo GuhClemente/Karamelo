@@ -12,6 +12,7 @@
 #endif
 #include <stdio.h>
 #include <string.h>
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -114,7 +115,7 @@ static PFN_vkDestroyImage               vkDestroyImage_ = NULL;
 
 static std::mutex g_image_extents_mutex;
 static std::unordered_map<uint64_t, VkExtent2D> g_image_extents;
-static bool g_device_lost = false;
+static std::atomic<bool> g_device_lost{ false };
 
 static void ClearTrackedImageExtents()
 {
@@ -796,7 +797,7 @@ void VkHwShutdown()
 	g_pending_signal_semaphore = VK_NULL_HANDLE;
 	g_pending_core_cmds.clear();
 	ClearTrackedImageExtents();
-	g_device_lost = false;
+	g_device_lost.store(false);
 	memset(&g_hw_cb, 0, sizeof(g_hw_cb));
 }
 
@@ -1115,6 +1116,8 @@ void VkHwContextDestroy()
 		g_pending_num_semaphores = 0;
 		g_pending_signal_semaphore = VK_NULL_HANDLE;
 		g_vk_ready = false;
+		ClearTrackedImageExtents();
+		g_device_lost.store(false);
 	}
 	g_skip_context_destroy = false;
 }
@@ -1124,17 +1127,13 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	if (!g_vk_ready || !dest) return false;
 	if (width == 0 || height == 0 || !g_pending_image_valid || g_pending_image.create_info.image == VK_NULL_HANDLE)
 	{
-		g_pending_core_cmds.clear();
-		g_pending_num_semaphores = 0;
-		g_pending_signal_semaphore = VK_NULL_HANDLE;
+		VkHwFlushPending();
 		g_pending_image_valid = false;
 		return false;
 	}
 	if (!VkHwEnsureSurface(width, height))
 	{
-		g_pending_core_cmds.clear();
-		g_pending_num_semaphores = 0;
-		g_pending_signal_semaphore = VK_NULL_HANDLE;
+		VkHwFlushPending();
 		g_pending_image_valid = false;
 		return false;
 	}
@@ -1252,7 +1251,7 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 		{
 			VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) - encerrando submissoes neste contexto");
 			g_vk_ready = false;
-			g_device_lost = true;
+			g_device_lost.store(true);
 		}
 		return false;
 	}
@@ -1266,7 +1265,7 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 		{
 			VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) na fence - encerrando submissoes neste contexto");
 			g_vk_ready = false;
-			g_device_lost = true;
+			g_device_lost.store(true);
 		}
 		return false;
 	}
@@ -1352,7 +1351,10 @@ void VkHwFlushPending()
 	submit.signalSemaphoreCount = signal_count;
 	submit.pSignalSemaphores = signal_count ? signal_sems : NULL;
 
-	VkResult sr = vkQueueSubmit_(g_queue, 1, &submit, VK_NULL_HANDLE);
+	const bool need_fence = (submit.commandBufferCount > 0 && g_fence != VK_NULL_HANDLE);
+	if (need_fence) vkResetFences_(g_device, 1, &g_fence);
+
+	VkResult sr = vkQueueSubmit_(g_queue, 1, &submit, need_fence ? g_fence : VK_NULL_HANDLE);
 	g_pending_core_cmds.clear();
 	g_pending_num_semaphores = 0;
 	g_queue_lock.unlock();
@@ -1361,11 +1363,30 @@ void VkHwFlushPending()
 	{
 		VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) em flush - encerrando submissoes neste contexto");
 		g_vk_ready = false;
-		g_device_lost = true;
+		g_device_lost.store(true);
+		return;
+	}
+
+	// Preserve the synchronous invariant relied on by VkCb_WaitSyncIndex so the
+	// core never reuses command buffers or descriptor pools still in flight.
+	if (need_fence && sr == VK_SUCCESS)
+	{
+		VkResult wr = vkWaitForFences_(g_device, 1, &g_fence, VK_TRUE, UINT64_MAX);
+		if (wr == VK_ERROR_DEVICE_LOST)
+		{
+			VkHwLog("dispositivo Vulkan perdido (VK_ERROR_DEVICE_LOST) em flush fence - encerrando submissoes neste contexto");
+			g_vk_ready = false;
+			g_device_lost.store(true);
+		}
 	}
 }
 
 bool VkHwIsDeviceLost()
 {
-	return g_device_lost;
+	return g_device_lost.load();
+}
+
+bool VkHwConsumeDeviceLost()
+{
+	return g_device_lost.exchange(false);
 }
