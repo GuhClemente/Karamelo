@@ -3096,12 +3096,43 @@ static std::atomic<bool> s_probe_on{ false };
 static std::atomic<int> s_host_mouse_dx{ 0 };
 static std::atomic<int> s_host_mouse_dy{ 0 };
 static std::atomic<int> s_host_mouse_btns{ 0 };
+static std::atomic<bool> s_host_has_focus{ true };
 
 void CoreSetHostMouse(int dx, int dy, int buttons)
 {
 	s_host_mouse_dx.fetch_add(dx);
 	s_host_mouse_dy.fetch_add(dy);
 	s_host_mouse_btns.store(buttons);
+}
+
+void CoreSetHostFocus(bool focused)
+{
+	s_host_has_focus.store(focused, std::memory_order_relaxed);
+}
+
+// Keyboard and physical mouse input only belong to the core while the main
+// emulator window has focus. Physical gamepads bypass this check so a player
+// can keep playing on controller after alt-tabbing to another app.
+static bool IsAppKeyboardFocused()
+{
+	if (s_probe_on.load()) return true;
+#ifdef _WIN32
+	// Deliberately fails OPEN when GetForegroundWindow() is NULL (during focus
+	// transitions, UAC prompts, or another desktop) so keys are never swallowed
+	// silently. Blocks immediately when another process holds focus, and also
+	// blocks when another window of this process (e.g. DesktopChat) is active.
+	HWND fg = GetForegroundWindow();
+	if (fg)
+	{
+		DWORD fg_pid = 0;
+		GetWindowThreadProcessId(fg, &fg_pid);
+		if (fg_pid != 0 && fg_pid != GetCurrentProcessId()) return false;
+		if (!s_host_has_focus.load(std::memory_order_relaxed)) return false;
+	}
+	return true;
+#else
+	return s_host_has_focus.load(std::memory_order_relaxed);
+#endif
 }
 static std::atomic<int>  s_probe_key{ 0 };   // virtual key held by the probe, 0 = none
 static std::atomic<long> s_probe_polls{ 0 };
@@ -3157,24 +3188,10 @@ static void PollLocalInput(void)
 	// core, so browsing the menu made the game move underneath it.
 	if (OsdIsEnabled()) return;
 
-	// GetAsyncKeyState and XInput read global state and do not care which window
-	// has focus, so alt-tabbing to a browser and typing would press buttons in
-	// the game.
-	//
-	// This deliberately fails OPEN. GetForegroundWindow returns NULL during
-	// focus transitions, while a UAC prompt is up, or when the foreground
-	// window belongs to another desktop - and the earlier version treated all
-	// of those as "not us" and silently swallowed every button. Losing input
-	// with no way to tell why is far worse than a stray keypress, so we only
-	// block when another process is positively known to hold focus.
-	HWND fg = GetForegroundWindow();
-	// The probe runs with no window of its own in front; its input is fake.
-	if (fg && !s_probe_on.load())
-	{
-		DWORD fg_pid = 0;
-		GetWindowThreadProcessId(fg, &fg_pid);
-		if (fg_pid != 0 && fg_pid != GetCurrentProcessId()) return;
-	}
+	// Keyboard and physical mouse input are gated by IsAppKeyboardFocused() so
+	// alt-tabbing or typing in DesktopChat never controls the game underneath,
+	// while physical gamepads (SDL_Gamepad) remain active in the background.
+	const bool app_has_focus = IsAppKeyboardFocused();
 
 	// Analog deadzone, read once rather than per pad.
 	const int deadzone_thresh = (MenuGetDeadzone() * 32768) / 100;
@@ -3269,61 +3286,65 @@ static void PollLocalInput(void)
 
 	// 2. Keyboard (P1), read from the bindings table so the keys can be
 	// changed in Settings > Controller instead of being compiled in.
-	for (int bind = 0; bind < BIND_COUNT; bind++)
+	// Ignored when another process holds foreground focus.
+	if (app_has_focus)
 	{
-		int vk = InputBindGetKey(bind);
-		if (vk <= 0) continue;
-		if (!(GetAsyncKeyState(vk) & 0x8000)) continue;
+		for (int bind = 0; bind < BIND_COUNT; bind++)
+		{
+			int vk = InputBindGetKey(bind);
+			if (vk <= 0) continue;
+			if (!(GetAsyncKeyState(vk) & 0x8000)) continue;
 
-		if (InputBindIsAnalog(bind))
-		{
-			// A key is all-or-nothing, so it deflects the axis fully. Held
-			// together, an opposing pair cancels rather than fighting, which
-			// is what a real stick does when centred.
-			int stick = InputBindAnalogStick(bind);
-			int axis  = InputBindAnalogAxis(bind);
-			// InputBindAnalogSign uses +1 = up, -1 = down, while Libretro
-			// RETRO_DEVICE_ANALOG Y uses -32767 = up, +32767 = down.
-			int sign  = InputBindAnalogSign(bind);
-			if (axis == 1) sign = -sign;
-			int cur   = analog_sticks[0][stick][axis];
-			int val   = cur + sign * 32767;
-			if (val < -32767) val = -32767; else if (val > 32767) val = 32767;
-			analog_sticks[0][stick][axis] = (int16_t)val;
-		}
-		else
-		{
-			// Same collision as the gamepad stick above (see
-			// SystemHasIndependentAnalogStick), reached from the keyboard side:
-			// the default layout puts BIND_UP/DOWN/LEFT/RIGHT on the same arrow
-			// keys as BIND_LSTICK_UP/DOWN/LEFT/RIGHT (input_map.cpp), on purpose,
-			// so a keyboard can still walk in a stick-only game. On a system
-			// where the D-Pad is its own control, firing it from that same key
-			// also does whatever the game binds the D-Pad to on every step.
-			// Only suppressed while the keys still actually coincide - rebinding
-			// either one apart (Settings > Controller) restores independent
-			// D-Pad control from the keyboard.
-			if (indep_analog && bind >= BIND_UP && bind <= BIND_RIGHT &&
-			    vk == InputBindGetKey(BIND_LSTICK_UP + (bind - BIND_UP)))
-				continue;
+			if (InputBindIsAnalog(bind))
+			{
+				// A key is all-or-nothing, so it deflects the axis fully. Held
+				// together, an opposing pair cancels rather than fighting, which
+				// is what a real stick does when centred.
+				int stick = InputBindAnalogStick(bind);
+				int axis  = InputBindAnalogAxis(bind);
+				// InputBindAnalogSign uses +1 = up, -1 = down, while Libretro
+				// RETRO_DEVICE_ANALOG Y uses -32767 = up, +32767 = down.
+				int sign  = InputBindAnalogSign(bind);
+				if (axis == 1) sign = -sign;
+				int cur   = analog_sticks[0][stick][axis];
+				int val   = cur + sign * 32767;
+				if (val < -32767) val = -32767; else if (val > 32767) val = 32767;
+				analog_sticks[0][stick][axis] = (int16_t)val;
+			}
+			else
+			{
+				// Same collision as the gamepad stick above (see
+				// SystemHasIndependentAnalogStick), reached from the keyboard side:
+				// the default layout puts BIND_UP/DOWN/LEFT/RIGHT on the same arrow
+				// keys as BIND_LSTICK_UP/DOWN/LEFT/RIGHT (input_map.cpp), on purpose,
+				// so a keyboard can still walk in a stick-only game. On a system
+				// where the D-Pad is its own control, firing it from that same key
+				// also does whatever the game binds the D-Pad to on every step.
+				// Only suppressed while the keys still actually coincide - rebinding
+				// either one apart (Settings > Controller) restores independent
+				// D-Pad control from the keyboard.
+				if (indep_analog && bind >= BIND_UP && bind <= BIND_RIGHT &&
+				    vk == InputBindGetKey(BIND_LSTICK_UP + (bind - BIND_UP)))
+					continue;
 
-			int rid = InputBindRetroId(bind);
-			if (rid >= 0 && rid < 16) joypad_buttons[0][rid] = 1;
+				int rid = InputBindRetroId(bind);
+				if (rid >= 0 && rid < 16) joypad_buttons[0][rid] = 1;
+			}
 		}
-	}
 
-	// For MSX computer cores: also route Space to Joypad A/B so games reading
-	// either the MSX joystick or MSX keyboard respond naturally to Space and Enter.
-	if (s_loaded_core_path.find("msx") != std::string::npos)
-	{
-		if (GetAsyncKeyState(VK_SPACE) & 0x8000)
+		// For MSX computer cores: also route Space to Joypad A/B so games reading
+		// either the MSX joystick or MSX keyboard respond naturally to Space and Enter.
+		if (s_loaded_core_path.find("msx") != std::string::npos)
 		{
-			joypad_buttons[0][RETRO_DEVICE_ID_JOYPAD_A] = 1;
-			joypad_buttons[0][RETRO_DEVICE_ID_JOYPAD_B] = 1;
-		}
-		if (GetAsyncKeyState(VK_RETURN) & 0x8000)
-		{
-			joypad_buttons[0][RETRO_DEVICE_ID_JOYPAD_START] = 1;
+			if (GetAsyncKeyState(VK_SPACE) & 0x8000)
+			{
+				joypad_buttons[0][RETRO_DEVICE_ID_JOYPAD_A] = 1;
+				joypad_buttons[0][RETRO_DEVICE_ID_JOYPAD_B] = 1;
+			}
+			if (GetAsyncKeyState(VK_RETURN) & 0x8000)
+			{
+				joypad_buttons[0][RETRO_DEVICE_ID_JOYPAD_START] = 1;
+			}
 		}
 	}
 
@@ -3354,59 +3375,77 @@ static void PollLocalInput(void)
 	static POINT s_last_mouse_pos = { 0, 0 };
 	static bool s_has_mouse_pos = false;
 
-	POINT cur_mouse_pt;
-	if (GetCursorPos(&cur_mouse_pt))
+	if (!app_has_focus)
 	{
-		if (s_has_mouse_pos)
-		{
-			mouse_dx = (int)(cur_mouse_pt.x - s_last_mouse_pos.x);
-			mouse_dy = (int)(cur_mouse_pt.y - s_last_mouse_pos.y);
-		}
-		s_last_mouse_pos = cur_mouse_pt;
-		s_has_mouse_pos = true;
-
-		// When mouse moves near screen edge, re-center to prevent getting trapped at display borders.
-		// Only for a core that reads the mouse: this ran for every core, so the
-		// Windows cursor was pulled back to the middle of the window during an
-		// SNES game the moment it neared an edge.
-		if (fg && (mouse_dx != 0 || mouse_dy != 0) &&
-		    InterlockedCompareExchange(&g_core_reads_mouse, 0, 0))
-		{
-			RECT rc;
-			if (GetWindowRect(fg, &rc))
-			{
-				if (cur_mouse_pt.x <= rc.left + 5 || cur_mouse_pt.x >= rc.right - 5 ||
-				    cur_mouse_pt.y <= rc.top + 5 || cur_mouse_pt.y >= rc.bottom - 5)
-				{
-					int cx = (rc.left + rc.right) / 2;
-					int cy = (rc.top + rc.bottom) / 2;
-					SetCursorPos(cx, cy);
-					s_last_mouse_pos.x = cx;
-					s_last_mouse_pos.y = cy;
-				}
-			}
-		}
-
-		if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) mouse_btns |= 1;
-		if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) mouse_btns |= 2;
-		if (GetAsyncKeyState(VK_MBUTTON) & 0x8000) mouse_btns |= 4;
-	}
-#else
-	// Linux/macOS: the window (SDL, main thread) reports the real mouse through
-	// CoreSetHostMouse. Before this the physical mouse never reached a game
-	// outside Windows - Indiana Jones on FM Towns or a DOS game with a mouse
-	// could only be played with the pad acting as one.
-	mouse_dx = s_host_mouse_dx.exchange(0);
-	mouse_dy = s_host_mouse_dy.exchange(0);
-	if (s_probe_on.load())
-	{
-		// The probe holds buttons through the key hook, as on Windows.
-		if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) mouse_btns |= 1;
-		if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) mouse_btns |= 2;
+		// Do not inject desktop mouse movement/clicks while unfocused, and drop the
+		// previous cursor anchor so regaining focus does not cause a jump delta.
+		s_has_mouse_pos = false;
 	}
 	else
 	{
-		mouse_btns |= s_host_mouse_btns.load();
+		HWND fg = GetForegroundWindow();
+		POINT cur_mouse_pt;
+		if (GetCursorPos(&cur_mouse_pt))
+		{
+			if (s_has_mouse_pos)
+			{
+				mouse_dx = (int)(cur_mouse_pt.x - s_last_mouse_pos.x);
+				mouse_dy = (int)(cur_mouse_pt.y - s_last_mouse_pos.y);
+			}
+			s_last_mouse_pos = cur_mouse_pt;
+			s_has_mouse_pos = true;
+
+			// When mouse moves near screen edge, re-center to prevent getting trapped at display borders.
+			// Only for a core that reads the mouse: this ran for every core, so the
+			// Windows cursor was pulled back to the middle of the window during an
+			// SNES game the moment it neared an edge.
+			if (fg && (mouse_dx != 0 || mouse_dy != 0) &&
+			    InterlockedCompareExchange(&g_core_reads_mouse, 0, 0))
+			{
+				RECT rc;
+				if (GetWindowRect(fg, &rc))
+				{
+					if (cur_mouse_pt.x <= rc.left + 5 || cur_mouse_pt.x >= rc.right - 5 ||
+					    cur_mouse_pt.y <= rc.top + 5 || cur_mouse_pt.y >= rc.bottom - 5)
+					{
+						int cx = (rc.left + rc.right) / 2;
+						int cy = (rc.top + rc.bottom) / 2;
+						SetCursorPos(cx, cy);
+						s_last_mouse_pos.x = cx;
+						s_last_mouse_pos.y = cy;
+					}
+				}
+			}
+
+			if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) mouse_btns |= 1;
+			if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) mouse_btns |= 2;
+			if (GetAsyncKeyState(VK_MBUTTON) & 0x8000) mouse_btns |= 4;
+		}
+	}
+#else
+	// Linux/macOS/Karamelo OS: the window (SDL, main thread) reports the real
+	// mouse through CoreSetHostMouse. Drain and ignore it while unfocused so
+	// focus switches or DesktopChat clicks never leave queued deltas behind.
+	if (!app_has_focus)
+	{
+		s_host_mouse_dx.store(0);
+		s_host_mouse_dy.store(0);
+		s_host_mouse_btns.store(0);
+	}
+	else
+	{
+		mouse_dx = s_host_mouse_dx.exchange(0);
+		mouse_dy = s_host_mouse_dy.exchange(0);
+		if (s_probe_on.load())
+		{
+			// The probe holds buttons through the key hook, as on Windows.
+			if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) mouse_btns |= 1;
+			if (GetAsyncKeyState(VK_RBUTTON) & 0x8000) mouse_btns |= 2;
+		}
+		else
+		{
+			mouse_btns |= s_host_mouse_btns.load();
+		}
 	}
 #endif
 
@@ -3470,15 +3509,19 @@ static void PollLocalInput(void)
 
 	// Keyboard arrows also nudge mouse for computer adventure games - same
 	// switch, same reason: Space and Enter are fire/start in most games.
-	if (pad_as_mouse)
+	// Ignored when another window holds foreground focus.
+	if (app_has_focus)
 	{
-		if (GetAsyncKeyState(VK_LEFT) & 0x8000)  mouse_dx -= 6;
-		if (GetAsyncKeyState(VK_RIGHT) & 0x8000) mouse_dx += 6;
-		if (GetAsyncKeyState(VK_UP) & 0x8000)    mouse_dy -= 6;
-		if (GetAsyncKeyState(VK_DOWN) & 0x8000)  mouse_dy += 6;
+		if (pad_as_mouse)
+		{
+			if (GetAsyncKeyState(VK_LEFT) & 0x8000)  mouse_dx -= 6;
+			if (GetAsyncKeyState(VK_RIGHT) & 0x8000) mouse_dx += 6;
+			if (GetAsyncKeyState(VK_UP) & 0x8000)    mouse_dy -= 6;
+			if (GetAsyncKeyState(VK_DOWN) & 0x8000)  mouse_dy += 6;
+		}
+		mouse_btns |= InputEmulatedMouseButtons(pad_as_mouse, 0,
+			(GetAsyncKeyState(VK_SPACE) & 0x8000) != 0, (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0);
 	}
-	mouse_btns |= InputEmulatedMouseButtons(pad_as_mouse, 0,
-		(GetAsyncKeyState(VK_SPACE) & 0x8000) != 0, (GetAsyncKeyState(VK_RETURN) & 0x8000) != 0);
 
 	InterlockedExchange(&g_mouse_rel_x, (LONG)mouse_dx);
 	InterlockedExchange(&g_mouse_rel_y, (LONG)mouse_dy);
@@ -3694,14 +3737,7 @@ static int16_t CB_InputStateRaw(unsigned port, unsigned device, unsigned index, 
 	}
 	else if (device == RETRO_DEVICE_KEYBOARD && port == 0)
 	{
-		if (OsdIsEnabled()) return 0;
-		HWND fg = GetForegroundWindow();
-		if (fg && !s_probe_on.load())
-		{
-			DWORD fg_pid = 0;
-			GetWindowThreadProcessId(fg, &fg_pid);
-			if (fg_pid != 0 && fg_pid != GetCurrentProcessId()) return 0;
-		}
+		if (OsdIsEnabled() || !IsAppKeyboardFocused()) return 0;
 		if (id == 27 || id == 293) return 0; // Esc and F12 reserved for frontend OSD
 
 		int vk = RetroKeyToVK(id);

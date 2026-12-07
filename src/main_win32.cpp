@@ -1642,6 +1642,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	// input/audio code is touched. Nothing downstream depends on this yet.
 	{
 		FILE* lf = fopen("karamelo.log", "a");
+		// Keep reading gamepads even when another window has focus (Alt+Tab).
+		// Keyboard and mouse input remain gated by foreground focus in core_runner.cpp.
+		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 		// Hot swap notices ("8BitDo agora e P1") on screen, about 3 seconds.
 		GamepadSetNoticeCallback([](const char* message) { CoreSetToast(message, 180); });
 		if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO))
@@ -2280,6 +2283,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			GamepadHandleDeviceEvent(&sdl_event);
 		}
 
+		HWND cur_fg = GetForegroundWindow();
+		CoreSetHostFocus(!cur_fg || cur_fg == g_hwnd);
 		PollGamepad();
 		PollMouseStylus();
 		PortPumpPendingLaunch();

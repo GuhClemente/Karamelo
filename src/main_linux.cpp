@@ -560,9 +560,12 @@ static void RenderFrame()
 
 static void PollMouseStylus()
 {
-	if (!CoreIsRunning() || OsdIsEnabled())
+	const SDL_WindowFlags wflags = g_window ? SDL_GetWindowFlags(g_window) : 0;
+	const bool win_focused = (wflags & SDL_WINDOW_INPUT_FOCUS) != 0;
+	if (!CoreIsRunning() || OsdIsEnabled() || !win_focused)
 	{
 		CoreSetPointer(0.0, 0.0, false);
+		if (!win_focused) CoreSetHostMouse(0, 0, 0);
 		SDL_ShowCursor();
 		return;
 	}
@@ -1404,6 +1407,8 @@ int main(int argc, char* argv[])
 	InstallLinuxDesktopEntry();
 #endif
 
+	// Keep reading gamepads even when another window has focus (Alt+Tab).
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 	// Hot swap notices ("8BitDo agora e P1") on screen, about 3 seconds.
 	GamepadSetNoticeCallback([](const char* message) { CoreSetToast(message, 180); });
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
@@ -1580,7 +1585,14 @@ int main(int argc, char* argv[])
 				running = false;
 				break;
 			}
-			else if (event.type == SDL_EVENT_KEY_DOWN)
+			else if ((event.type == SDL_EVENT_WINDOW_FOCUS_GAINED ||
+			          event.type == SDL_EVENT_WINDOW_FOCUS_LOST) &&
+			         g_window && event.window.windowID == SDL_GetWindowID(g_window))
+			{
+				CoreSetHostFocus(event.type == SDL_EVENT_WINDOW_FOCUS_GAINED);
+			}
+			else if (event.type == SDL_EVENT_KEY_DOWN && g_window &&
+			         event.key.windowID == SDL_GetWindowID(g_window))
 			{
 				SDL_Scancode sc = event.key.scancode;
 				// One-shot hotkeys ignore auto-repeat: holding F2 used to save
@@ -1708,6 +1720,10 @@ int main(int argc, char* argv[])
 			}
 		}
 
+		if (g_window)
+		{
+			CoreSetHostFocus((SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+		}
 		PollGamepad();
 		PollMouseStylus();
 		PortPumpPendingLaunch();

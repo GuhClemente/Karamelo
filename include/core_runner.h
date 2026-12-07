@@ -23,6 +23,10 @@ bool CoreWasForceKilled();
 // call and the buttons held (bit 0 left, 1 right, 2 middle). Windows reads the
 // mouse itself.
 void CoreSetHostMouse(int dx, int dy, int buttons);
+// Reports whether the main emulator window currently owns foreground/keyboard
+// focus. Used to block keyboard/desktop-mouse leaks while still allowing
+// physical gamepads in the background.
+void CoreSetHostFocus(bool focused);
 // With a game running: presses every pad button and the bound keys on player 1,
 // one at a time, with the real pads and keyboard cut off, and reports every
 // press that also reached the core as something else (another port, a mouse
