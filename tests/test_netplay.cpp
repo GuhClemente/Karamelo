@@ -186,6 +186,36 @@ TEST_CASE(NetStreamRefusesAnAbsurdBlobSize)
 	ASSERT_FALSE(st.Next(got, blob));
 }
 
+TEST_CASE(NetStreamEnforcesPerKindBlobCaps)
+{
+	NetStream st;
+	NetPacket got;
+	std::vector<uint8_t> blob;
+
+	// Oversized SESSION (>16 KB), oversized MASK (>64 KB), and unknown kind must be rejected
+	NetPacket bad_session = MakeBlobHeader(NET_BLOB_SESSION, 32 * 1024);
+	st.Feed((const uint8_t*)&bad_session, sizeof(bad_session));
+	ASSERT_FALSE(st.Next(got, blob));
+
+	NetPacket bad_mask = MakeBlobHeader(NET_BLOB_MASK, 128 * 1024);
+	st.Feed((const uint8_t*)&bad_mask, sizeof(bad_mask));
+	ASSERT_FALSE(st.Next(got, blob));
+
+	NetPacket bad_kind = MakeBlobHeader(99, 64);
+	std::vector<uint8_t> pad(64, 0xAA);
+	st.Feed((const uint8_t*)&bad_kind, sizeof(bad_kind));
+	st.Feed(pad.data(), pad.size());
+	ASSERT_FALSE(st.Next(got, blob));
+
+	// Valid small SESSION blob succeeds cleanly
+	NetStream ok_st;
+	NetPacket ok_hdr = MakeBlobHeader(NET_BLOB_SESSION, 64);
+	ok_st.Feed((const uint8_t*)&ok_hdr, sizeof(ok_hdr));
+	ok_st.Feed(pad.data(), pad.size());
+	ASSERT_TRUE(ok_st.Next(got, blob));
+	ASSERT_EQ(blob.size(), (size_t)64);
+}
+
 static NetInput InputOf(int16_t v)
 {
 	NetInput in;

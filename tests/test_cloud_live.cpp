@@ -373,6 +373,196 @@ TEST_CASE(VoiceChat_ModularDspAndPacketFraming)
     VoiceChatShutdown();
 }
 
+TEST_CASE(VoiceChat_DenoiseStrongHighPassAndFrameContinuity)
+{
+    VoiceChatInit();
+    VoiceChatConfig cfg;
+    cfg.enabled = true;
+    cfg.mic_muted = false;
+    cfg.aec_enabled = false;
+    cfg.agc_enabled = false;
+    cfg.vad_enabled = false;
+    cfg.denoise_engine = VOICE_DENOISE_STRONG;
+
+    const size_t kN = 320;
+    int16_t ref[kN] = { 0 };
+
+    // 1. Continuous 400 Hz tone across two frames: boundary step must stay smooth
+    int16_t f1[kN], f2[kN];
+    for (size_t i = 0; i < kN; i++) {
+        f1[i] = (int16_t)(4000.0 * std::sin(2.0 * 3.14159265358979 * 400.0 * (double)i / 16000.0));
+        f2[i] = (int16_t)(4000.0 * std::sin(2.0 * 3.14159265358979 * 400.0 * (double)(kN + i) / 16000.0));
+    }
+    VoiceChatProcessFrame(f1, kN, ref, cfg, nullptr);
+    VoiceChatProcessFrame(f2, kN, ref, cfg, nullptr);
+    int boundary_jump = std::abs((int)f2[0] - (int)f1[kN - 1]);
+    int max_inner_step = 0;
+    for (size_t i = 1; i < kN; i++) {
+        int d = std::abs((int)f2[i] - (int)f2[i - 1]);
+        if (d > max_inner_step) max_inner_step = d;
+    }
+    ASSERT_TRUE(boundary_jump <= max_inner_step + 64);
+
+    // 2. DC / low-frequency rumble (2000 constant) must be heavily attenuated by the HPF
+    VoiceChatInit();
+    int16_t dc_buf[kN];
+    for (int iter = 0; iter < 10; iter++) {
+        for (size_t i = 0; i < kN; i++) dc_buf[i] = 2000;
+        VoiceChatProcessFrame(dc_buf, kN, ref, cfg, nullptr);
+    }
+    ASSERT_TRUE(std::abs((int)dc_buf[kN - 1]) < 200);
+}
+
+// The Strong gain changes from frame to frame; applied as a step it clicks on the
+// boundary. A click shows as a spike in the second difference (curvature) of the
+// output, so the curvature across each frame boundary must not exceed the largest
+// curvature inside the frames. Speech-like input: a 150 Hz tone whose volume rises
+// and falls smoothly, as a voice does (a constant tone keeps the gain constant and
+// would not catch this).
+TEST_CASE(VoiceChat_DenoiseStrongGainChangesWithoutClicks)
+{
+    VoiceChatInit();
+    VoiceChatConfig cfg;
+    cfg.enabled = true;
+    cfg.mic_muted = false;
+    cfg.aec_enabled = false;
+    cfg.agc_enabled = false;
+    cfg.vad_enabled = false;
+    cfg.denoise_engine = VOICE_DENOISE_STRONG;
+
+    const size_t kN = 320;
+    const int kFrames = 20;
+    int16_t ref[kN] = { 0 };
+    std::vector<double> out;
+    for (int f = 0; f < kFrames; f++) {
+        int16_t frame[kN];
+        for (size_t i = 0; i < kN; i++) {
+            const double n = (double)(f * (int)kN + (int)i);
+            const double s = n / 16000.0;
+            double env = 300.0;
+            if (s > 0.2) {
+                const double w = std::sin(3.14159265358979 * (s - 0.2) / 0.12);
+                env += 2700.0 * w * w;
+            }
+            frame[i] = (int16_t)(env * std::sin(2.0 * 3.14159265358979 * 150.0 * n / 16000.0 + 0.7));
+        }
+        VoiceChatProcessFrame(frame, kN, ref, cfg, nullptr);
+        for (size_t i = 0; i < kN; i++) out.push_back((double)frame[i]);
+    }
+
+    double inner = 0.0, boundary = 0.0;
+    for (size_t i = 1; i + 1 < out.size(); i++) {
+        const double d2 = std::fabs(out[i + 1] - 2.0 * out[i] + out[i - 1]);
+        const size_t pos = i % kN;
+        if (pos == 0 || pos == kN - 1) { if (d2 > boundary) boundary = d2; }
+        else if (d2 > inner) inner = d2;
+    }
+    ASSERT_TRUE(boundary <= inner + 4.0);
+}
+
+// Speech that comes back right after the hangover's fade-out frame must start with
+// the fade-in: that frame ended at zero, so starting at full level would click.
+TEST_CASE(VoiceChat_VadSpeechResumingAfterFadeOutFadesIn)
+{
+    VoiceChatInit();
+    VoiceChatConfig cfg;
+    cfg.enabled = true;
+    cfg.mic_muted = false;
+    cfg.aec_enabled = false;
+    cfg.agc_enabled = false;
+    cfg.vad_enabled = true;
+    cfg.vad_sensitivity = VOICE_VAD_MEDIUM;
+    cfg.denoise_engine = VOICE_DENOISE_OFF;
+
+    const size_t kN = 320;
+    int16_t ref[kN] = { 0 };
+    auto speech = [&](int16_t* buf) {
+        // Cosine: full level on the first sample, where a missing fade-in shows
+        for (size_t i = 0; i < kN; i++)
+            buf[i] = (int16_t)(5000.0 * std::cos(2.0 * 3.14159265358979 * 400.0 * (double)i / 16000.0));
+    };
+    int16_t buf[kN];
+    speech(buf);
+    ASSERT_TRUE(VoiceChatProcessFrame(buf, kN, ref, cfg, nullptr));
+
+    // 12 silent frames: the 12th is the last hangover frame and ends on the fade-out
+    for (int f = 0; f < 12; f++) {
+        std::memset(buf, 0, sizeof(buf));
+        ASSERT_TRUE(VoiceChatProcessFrame(buf, kN, ref, cfg, nullptr));
+    }
+
+    speech(buf);
+    ASSERT_TRUE(VoiceChatProcessFrame(buf, kN, ref, cfg, nullptr));
+    ASSERT_TRUE(std::abs((int)buf[0]) < 200);
+}
+
+TEST_CASE(VoiceChat_VadHangoverKeepsTrailingSpeechAlive)
+{
+    VoiceChatInit();
+    VoiceChatConfig cfg;
+    cfg.enabled = true;
+    cfg.mic_muted = false;
+    cfg.aec_enabled = false;
+    cfg.agc_enabled = false;
+    cfg.vad_enabled = true;
+    cfg.vad_sensitivity = VOICE_VAD_MEDIUM;
+    cfg.denoise_engine = VOICE_DENOISE_OFF;
+
+    const size_t kN = 320;
+    int16_t ref[kN] = { 0 };
+    int16_t speech[kN];
+    for (size_t i = 0; i < kN; i++)
+        speech[i] = (int16_t)(5000.0 * std::sin(2.0 * 3.14159265358979 * 400.0 * (double)i / 16000.0));
+
+    // Open gate with speech
+    ASSERT_TRUE(VoiceChatProcessFrame(speech, kN, ref, cfg, nullptr));
+
+    // First silent frame right after speech must stay open (hangover)
+    int16_t sil[kN] = { 0 };
+    ASSERT_TRUE(VoiceChatProcessFrame(sil, kN, ref, cfg, nullptr));
+
+    // After 15 silent frames (> 240 ms hangover), gate must close
+    bool last = true;
+    for (int f = 0; f < 15; f++) {
+        std::memset(sil, 0, sizeof(sil));
+        last = VoiceChatProcessFrame(sil, kN, ref, cfg, nullptr);
+    }
+    ASSERT_FALSE(last);
+}
+
+TEST_CASE(VoiceChat_AecReducesCorrelatedEcho)
+{
+    VoiceChatInit();
+    VoiceChatConfig cfg;
+    cfg.enabled = true;
+    cfg.mic_muted = false;
+    cfg.aec_enabled = true;
+    cfg.agc_enabled = false;
+    cfg.vad_enabled = false;
+    cfg.denoise_engine = VOICE_DENOISE_OFF;
+
+    const size_t kN = 320;
+    int16_t ref[kN], mic[kN];
+    double in_sq = 0.0, out_sq = 0.0;
+    for (int iter = 0; iter < 12; iter++) {
+        for (size_t i = 0; i < kN; i++) {
+            double t = (double)(iter * kN + i) / 16000.0;
+            int16_t r = (int16_t)(6000.0 * std::sin(2.0 * 3.14159265358979 * 350.0 * t) +
+                                  4000.0 * std::sin(2.0 * 3.14159265358979 * 910.0 * t));
+            ref[i] = r;
+            // Pure scaled echo (0.5x)
+            mic[i] = (int16_t)(r / 2);
+            if (iter == 11) in_sq += (double)mic[i] * (double)mic[i];
+        }
+        VoiceChatProcessFrame(mic, kN, ref, cfg, nullptr);
+        if (iter == 11) {
+            for (size_t i = 0; i < kN; i++) out_sq += (double)mic[i] * (double)mic[i];
+        }
+    }
+    // Residual echo RMS must be strictly lower than original echo RMS
+    ASSERT_TRUE(out_sq < in_sq * 0.25);
+}
+
 TEST_CASE(DesktopChat_WireFormatEphemeralRamAndChallenge)
 {
     DesktopChatSetNetworkAllowed(false);
@@ -1031,4 +1221,40 @@ TEST_CASE(ChatSanitizeDoesNotCutAnAccentedLetterInHalf)
     const std::string emoji = "\xF0\x9F\x98\x80";
     ASSERT_TRUE(DesktopChatSanitizeText(emoji, 3) == "");
     ASSERT_TRUE(DesktopChatSanitizeText(emoji, 4) == emoji);
+}
+
+TEST_CASE(VoiceChat_ShutdownAndReinitClean)
+{
+    VoiceChatInit();
+    VoiceChatConfig cfg = VoiceChatGetConfig();
+    std::vector<int16_t> frame(320, 0);
+    ASSERT_FALSE(VoiceChatProcessFrame(frame.data(), frame.size(), nullptr, cfg, nullptr));
+    VoiceChatShutdown();
+    // Re-init after shutdown must recreate DSP cleanly with zero crash
+    VoiceChatInit();
+    ASSERT_FALSE(VoiceChatProcessFrame(frame.data(), frame.size(), nullptr, cfg, nullptr));
+    VoiceChatShutdown();
+}
+
+TEST_CASE(WebAdmin_RejectsEmptySessionAndHeaderSpoofing)
+{
+    WebAdminStop();
+    WebAdminRegeneratePin();
+    ASSERT_TRUE(WebAdminStart(18891, true));
+
+    int status = 0;
+    std::string body;
+    // Unauthenticated request to protected endpoint must return 401
+    ASSERT_TRUE(CloudSyncHttpRequest("GET", "http://127.0.0.1:18891/api/status", {}, "", 5, &status, &body));
+    ASSERT_EQ(401, status);
+
+    // Oversized unauthenticated Content-Length (>16 KB) must be rejected with 401 before buffering
+    status = 0;
+    body.clear();
+    std::string fake_body(20000, 'A');
+    ASSERT_TRUE(CloudSyncHttpRequest("POST", "http://127.0.0.1:18891/api/upload?system=SNES&filename=x.sfc",
+                                     {"X-Cookie: karamelo_sid=spoof"}, fake_body, 5, &status, &body));
+    ASSERT_EQ(401, status);
+
+    WebAdminStop();
 }

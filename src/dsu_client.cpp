@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -138,16 +139,23 @@ bool DsuDecodePacket(const uint8_t* data, size_t len, DsuMotionState* out_state)
     return false;
 }
 
+static std::mutex s_motion_mtx;
+static bool s_wsa_started = false;
+
 bool DsuClientInit(const char* host, int port) {
     DsuClientShutdown();
 
 #ifdef _WIN32
     WSADATA wsa;
     if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return false;
+    s_wsa_started = true;
 #endif
 
     s_socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (s_socket == INVALID_SOCKET) {
+#ifdef _WIN32
+        if (s_wsa_started) { WSACleanup(); s_wsa_started = false; }
+#endif
         return false;
     }
 
@@ -167,6 +175,9 @@ bool DsuClientInit(const char* host, int port) {
     if (inet_pton(AF_INET, (host && host[0]) ? host : "127.0.0.1", &s_server_addr.sin_addr) <= 0) {
         closesocket(s_socket);
         s_socket = INVALID_SOCKET;
+#ifdef _WIN32
+        if (s_wsa_started) { WSACleanup(); s_wsa_started = false; }
+#endif
         return false;
     }
 
@@ -195,8 +206,8 @@ void DsuClientPoll(void) {
     uint8_t buffer[512];
     sockaddr_in from_addr;
 
-    // Esvazia a fila de pacotes recebidos pegando a amostra mais recente
-    while (true) {
+    // Bounded drain (max 64 packets/frame) so a UDP flood cannot hang the UI thread
+    for (int iter = 0; iter < 64; ++iter) {
         socklen_t from_len = sizeof(from_addr);
         int bytes = recvfrom(s_socket, (char*)buffer, sizeof(buffer), 0, (sockaddr*)&from_addr, &from_len);
         if (bytes <= 0) break;
@@ -207,16 +218,20 @@ void DsuClientPoll(void) {
 
         DsuMotionState state;
         if (DsuDecodePacket(buffer, (size_t)bytes, &state)) {
+            std::lock_guard<std::mutex> lk(s_motion_mtx);
             s_latest_motion = state;
         }
     }
 }
 
 void DsuClientGetMotion(DsuMotionState* out_state) {
-    if (out_state) *out_state = s_latest_motion;
+    if (!out_state) return;
+    std::lock_guard<std::mutex> lk(s_motion_mtx);
+    *out_state = s_latest_motion;
 }
 
 bool DsuClientIsConnected(void) {
+    std::lock_guard<std::mutex> lk(s_motion_mtx);
     return s_initialized && s_latest_motion.connected;
 }
 
@@ -225,6 +240,13 @@ void DsuClientShutdown(void) {
         closesocket(s_socket);
         s_socket = INVALID_SOCKET;
     }
+#ifdef _WIN32
+    if (s_wsa_started) {
+        WSACleanup();
+        s_wsa_started = false;
+    }
+#endif
     s_initialized = false;
+    std::lock_guard<std::mutex> lk(s_motion_mtx);
     s_latest_motion.connected = false;
 }

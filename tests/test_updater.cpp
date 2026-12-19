@@ -21,6 +21,16 @@ TEST_CASE(UpdaterVersionComparison)
 	ASSERT_TRUE(UpdaterIsNewerVersion("0.9.77", "0.9.78"));
 	ASSERT_TRUE(UpdaterIsNewerVersion("0.9.78", "0.9.79"));
 	ASSERT_TRUE(UpdaterIsNewerVersion("0.9.79", "0.98"));
+	ASSERT_TRUE(UpdaterIsNewerVersion("0.98", "0.981"));
+	ASSERT_FALSE(UpdaterIsNewerVersion("0.981", "0.98"));
+	ASSERT_TRUE(UpdaterIsNewerVersion("0.989", "0.990"));
+	ASSERT_TRUE(UpdaterIsNewerVersion("0.989", "0.99"));
+	ASSERT_FALSE(UpdaterIsNewerVersion("0.99", "0.989"));
+	ASSERT_FALSE(UpdaterIsNewerVersion("0.990", "0.989"));
+	ASSERT_FALSE(UpdaterIsNewerVersion("0.99", "0.990"));
+	ASSERT_FALSE(UpdaterIsNewerVersion("0.990", "0.99"));
+	ASSERT_TRUE(UpdaterIsNewerVersion("0.990", "1.0"));
+	ASSERT_TRUE(UpdaterIsNewerVersion("1.2", "1.10"));
 	ASSERT_TRUE(UpdaterIsNewerVersion("0.9.6", "0.9.74"));
 	ASSERT_FALSE(UpdaterIsNewerVersion("0.9.74", "0.9.7"));
 	ASSERT_FALSE(UpdaterIsNewerVersion("0.9.74", "0.9.71"));

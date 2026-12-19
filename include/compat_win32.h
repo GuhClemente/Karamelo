@@ -24,6 +24,9 @@
 #include <dlfcn.h>
 #include <sys/types.h>
 #include <limits.h>
+#ifdef __cplusplus
+#include <mutex>
+#endif
 
 #define _stricmp strcasecmp
 #define _strnicmp strncasecmp
@@ -524,15 +527,21 @@ static inline BOOL TerminateThread(HANDLE handle, DWORD exitCode)
 	WinHandle* h = (WinHandle*)handle;
 	if (h->type == HANDLE_TYPE_THREAD)
 	{
-		static std::atomic<bool> installed{ false };
-		if (!installed.exchange(true))
-		{
+		static std::once_flag s_park_once;
+		std::call_once(s_park_once, []() {
 			struct sigaction sa = {};
 			sa.sa_handler = KarameloParkHandler;
 			sigfillset(&sa.sa_mask);
 			sigaction(KarameloParkSignal(), &sa, NULL);
+		});
+		pthread_mutex_lock(&h->thread.mtx);
+		BOOL res = FALSE;
+		if (!h->thread.finished && !h->thread.joined)
+		{
+			res = (pthread_kill(h->thread.th, KarameloParkSignal()) == 0) ? TRUE : FALSE;
 		}
-		return pthread_kill(h->thread.th, KarameloParkSignal()) == 0 ? TRUE : FALSE;
+		pthread_mutex_unlock(&h->thread.mtx);
+		return res;
 	}
 	return FALSE;
 }

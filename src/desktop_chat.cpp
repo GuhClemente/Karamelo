@@ -441,6 +441,7 @@ void DesktopChatLoadFriends() {
 }
 
 void DesktopChatSaveFriends() {
+  std::lock_guard<std::recursive_mutex> lk(g_chat_mutex);
   std::error_code ec;
   std::filesystem::create_directories("Config", ec);
   std::ofstream f("Config/friends.ini");
@@ -617,7 +618,7 @@ void DesktopChatSetRoom(LiveChatRoom room) {
 }
 
 const char *DesktopChatGetNickname() {
-  static char s_nick[32];
+  thread_local char s_nick[32];
   std::lock_guard<std::recursive_mutex> lk(g_chat_mutex);
   snprintf(s_nick, sizeof(s_nick), "%s", g_nickname.c_str());
   return s_nick;
@@ -917,7 +918,10 @@ static std::atomic<int> g_broadcast_count{0};
 static char g_extra_peer_ip[64] = {0};
 static int g_extra_peer_port = 0;
 
+static std::mutex g_net_sock_mutex;
+
 void DesktopChatSetExtraPeer(const char* ip, int port) {
+  std::lock_guard<std::mutex> lk(g_net_sock_mutex);
   snprintf(g_extra_peer_ip, sizeof(g_extra_peer_ip), "%s", ip ? ip : "");
   g_extra_peer_port = port;
 }
@@ -928,6 +932,15 @@ static void NetSendDatagram(const std::string& payload) {
   if (!g_net_running.load() || payload.size() > 1400)
     return;
   const int port = g_net_port.load();
+  if (port <= 0) return;
+
+  std::lock_guard<std::mutex> lk(g_net_sock_mutex);
+#ifdef _WIN32
+  if (g_net_sock == INVALID_SOCKET) return;
+#else
+  if (g_net_sock < 0) return;
+#endif
+
   sockaddr_in to{};
   to.sin_family = AF_INET;
   to.sin_port = htons((uint16_t)port);
@@ -1143,12 +1156,23 @@ bool DesktopChatStartNetwork(int port) {
 #endif
     return false;
   }
+  // Resolve actual bound port when caller requested ephemeral port 0
+  int bound_port = port;
+  if (bound_port == 0) {
+    sockaddr_in actual{};
+    socklen_t alen = sizeof(actual);
+    if (getsockname(s, (sockaddr*)&actual, &alen) == 0)
+      bound_port = ntohs(actual.sin_port);
+  }
   // Not rand() and the time: two copies started in the same second got the same
   // number here, and each threw the other's messages away as its own.
   while (g_net_instance == 0)
     g_net_instance = std::random_device{}();
-  g_net_sock = s;
-  g_net_port.store(port);
+  {
+    std::lock_guard<std::mutex> lk(g_net_sock_mutex);
+    g_net_sock = s;
+  }
+  g_net_port.store(bound_port);
   g_net_running.store(true);
   g_net_thread = std::thread(NetThreadProc);
   return true;
@@ -1159,6 +1183,7 @@ void DesktopChatStopNetwork() {
   g_net_running.store(false);
   if (g_net_thread.joinable())
     g_net_thread.join();
+  std::lock_guard<std::mutex> lk(g_net_sock_mutex);
 #ifdef _WIN32
   if (g_net_sock != INVALID_SOCKET) {
     closesocket(g_net_sock);
@@ -1235,8 +1260,12 @@ static std::string InternetServerLocked() {
   if (saved && std::getline(saved, line)) {
     while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
       line.pop_back();
-    // Plain http only to this PC: the session must not cross the internet in clear.
-    if (line.rfind("https://", 0) == 0 || line.rfind("http://127.0.0.1", 0) == 0)
+    // Plain http only to exact 127.0.0.1 (never 127.0.0.1.evil.com): the session
+    // token must never cross the internet in cleartext.
+    bool is_loopback_http = (line == "http://127.0.0.1" ||
+                             line.rfind("http://127.0.0.1:", 0) == 0 ||
+                             line.rfind("http://127.0.0.1/", 0) == 0);
+    if (line.rfind("https://", 0) == 0 || is_loopback_http)
       url = line;
   }
   g_inet_server = url;

@@ -396,31 +396,57 @@ bool D3D11HwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 		return false;
 	}
 
-	// Our downstream pipeline (CRT filter, OSD, GDI blit) expects
-	// 0x00RRGGBB in a little-endian uint32 - i.e. byte order B,G,R,x, which
-	// matches DXGI_FORMAT_B8G8R8A8_UNORM (every core seen so far) directly;
-	// an RGBA-ordered format needs the same channel swap the Vulkan/GL paths
-	// already do for their own R8G8B8A8 case.
-	bool needs_swap = (g_staging_fmt == DXGI_FORMAT_R8G8B8A8_UNORM ||
-	                   g_staging_fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+	// Validate pixel format bpp so 16-bit textures never over-read RowPitch and
+	// 64-bit/HDR formats never corrupt memory.
+	const bool is_bgra32 = (g_staging_fmt == DXGI_FORMAT_B8G8R8A8_UNORM ||
+	                        g_staging_fmt == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ||
+	                        g_staging_fmt == DXGI_FORMAT_B8G8R8X8_UNORM ||
+	                        g_staging_fmt == DXGI_FORMAT_B8G8R8X8_UNORM_SRGB);
+	const bool is_rgba32 = (g_staging_fmt == DXGI_FORMAT_R8G8B8A8_UNORM ||
+	                        g_staging_fmt == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB);
+	const bool is_bgr565 = (g_staging_fmt == DXGI_FORMAT_B5G6R5_UNORM);
+	if (!is_bgra32 && !is_rgba32 && !is_bgr565)
+	{
+		D3D11HwLog("Formato D3D11 nao suportado no readback: %d", (int)g_staging_fmt);
+		g_context->Unmap(g_staging_tex, 0);
+		return false;
+	}
 
 	unsigned copy_w = width < g_staging_w ? width : g_staging_w;
 	unsigned copy_h = height < g_staging_h ? height : g_staging_h;
+	const size_t min_pitch = (size_t)copy_w * (is_bgr565 ? 2u : 4u);
+	if (mapped.RowPitch < min_pitch)
+	{
+		g_context->Unmap(g_staging_tex, 0);
+		return false;
+	}
+
 	// Direct3D 11 textures are always top-down (row 0 at top), and RetroArch's
 	// D3D11 driver ignores hw_render.bottom_left_origin (that flag is for
-	// OpenGL only). Cores such as PCSX2/LRPS2 set bottom_left_origin = true
-	// unconditionally for all APIs, so flipping here would invert them.
+	// OpenGL only).
 	const uint8_t* src = (const uint8_t*)mapped.pData;
 	for (unsigned y = 0; y < copy_h; y++)
 	{
 		const uint8_t* row = src + (size_t)y * mapped.RowPitch;
 		uint32_t* out_row = dest + (size_t)y * width;
-		if (needs_swap)
+		if (is_rgba32)
 		{
 			for (unsigned x = 0; x < copy_w; x++)
 			{
 				uint8_t r = row[x * 4 + 0], g = row[x * 4 + 1], b = row[x * 4 + 2];
 				out_row[x] = ((uint32_t)b) | ((uint32_t)g << 8) | ((uint32_t)r << 16);
+			}
+		}
+		else if (is_bgr565)
+		{
+			const uint16_t* row16 = (const uint16_t*)row;
+			for (unsigned x = 0; x < copy_w; x++)
+			{
+				uint16_t p = row16[x];
+				uint32_t r = ((p >> 11) & 0x1Fu) * 255u / 31u;
+				uint32_t g = ((p >> 5)  & 0x3Fu) * 255u / 63u;
+				uint32_t b = ( p        & 0x1Fu) * 255u / 31u;
+				out_row[x] = (r << 16) | (g << 8) | b;
 			}
 		}
 		else

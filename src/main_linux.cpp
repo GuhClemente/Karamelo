@@ -109,7 +109,7 @@ static bool EnsurePresentBuffer(int w, int h)
 	delete[] present_buffer;
 	present_buffer = nullptr;
 
-	present_buffer = new (std::nothrow) uint32_t[w * h];
+	present_buffer = new (std::nothrow) uint32_t[w * h]();
 	if (!present_buffer) return false;
 
 	g_present_texture = SDL_CreateTexture(g_renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
@@ -279,10 +279,6 @@ static void RenderFrame()
 		{
 			CoreRender(present_buffer, present_w, present_h, MenuGetAspectMode(), MenuGetFilterMode());
 			DesktopChatRenderOverlay(present_buffer, present_w, present_h);
-			for (int i = 0; i < present_w * present_h; i++)
-			{
-				present_buffer[i] |= 0xFF000000;
-			}
 			g_use_present = true;
 			if (CoreIsToastActive())
 			{
@@ -613,7 +609,16 @@ static DWORD s_pad_seen_tick[4] = {}; // when each slot appeared, 0 while it is 
 
 static void PollGamepad()
 {
-	if (MenuGetDsuEnabled()) DsuClientPoll();
+	static bool s_dsu_active = false;
+	const bool want_dsu = MenuGetDsuEnabled();
+	if (want_dsu && !s_dsu_active)
+		s_dsu_active = DsuClientInit("127.0.0.1", 26760);
+	else if (!want_dsu && s_dsu_active)
+	{
+		DsuClientShutdown();
+		s_dsu_active = false;
+	}
+	if (s_dsu_active) DsuClientPoll();
 	// Any connected pad drives the menu. Which one gets slot 0 depends on what the system
 	// found first, so the pad in the player's hands could be slot 1 and do nothing here.
 	XINPUT_STATE state;
@@ -1409,8 +1414,8 @@ int main(int argc, char* argv[])
 
 	// Keep reading gamepads even when another window has focus (Alt+Tab).
 	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-	// Hot swap notices ("8BitDo agora e P1") on screen, about 3 seconds.
-	GamepadSetNoticeCallback([](const char* message) { CoreSetToast(message, 180); });
+	// Hot swap notices ("8BitDo agora e P1") on screen, queued so they don't clobber startup/RA toasts.
+	GamepadSetNoticeCallback([](const char* message) { CoreQueueToast(message, 150); });
 	if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD))
 	{
 		fprintf(stderr, "[ERROR] [SDL3] SDL_Init falhou: %s\n", SDL_GetError());
@@ -1507,6 +1512,14 @@ int main(int argc, char* argv[])
 	HwIsAvailable();
 	HwReleaseCurrent();
 	VkHwIsAvailable();
+
+	{
+		bool has_record_arg = false;
+		for (int i = 1; i < argc; i++)
+			if (argv[i] && strcmp(argv[i], "--record") == 0) { has_record_arg = true; break; }
+		if (!is_cli_mode && !has_record_arg)
+			CoreQueueToast(APP_NAME " v" APP_VERSION " (" APP_ARCH ")", 180);
+	}
 
 	RaInit();
 	UpdaterInit();
@@ -1890,9 +1903,11 @@ int main(int argc, char* argv[])
 						CoreStopAudioRecording();
 
 						char mux_cmd[1024];
+						int rec_sr = CoreGetAudioSampleRate();
+						if (rec_sr <= 0) rec_sr = 48000;
 						snprintf(mux_cmd, sizeof(mux_cmd),
-							"%s -y -i rec_video_temp.mp4 -f s16le -ar 48000 -ac 2 -i rec_audio_temp.raw -c:v copy -c:a aac -b:a 192k \"%s\" >/dev/null 2>&1 && rm -f rec_video_temp.mp4 rec_audio_temp.raw",
-							record_ffmpeg_bin, record_out_path.c_str());
+							"%s -y -i rec_video_temp.mp4 -f s16le -ar %d -ac 2 -i rec_audio_temp.raw -c:v copy -c:a aac -b:a 192k \"%s\" >/dev/null 2>&1 && rm -f rec_video_temp.mp4 rec_audio_temp.raw",
+							record_ffmpeg_bin, rec_sr, record_out_path.c_str());
 						int res = system(mux_cmd);
 						printf("[RECORD] Gravacao finalizada com sucesso: %s (status=%d)\n", record_out_path.c_str(), res);
 						running = false;
@@ -1907,11 +1922,12 @@ int main(int argc, char* argv[])
 		}
 		else if (!last_vsync)
 		{
-			// Frame pacer when V-Sync is off so the main loop does not spin at
-			// ~1000 FPS burning CPU and speeding up frame-based animations.
+			// Frame pacer when V-Sync is off using actual display refresh rate (not hardcoded 60 Hz).
 			static uint64_t s_last_frame_ns = 0;
 			uint64_t now_ns = SDL_GetTicksNS();
-			uint64_t target_ns = 16666667ULL; // ~60 Hz
+			double pace_hz = CoreGetDisplayFps();
+			if (pace_hz < 24.0 || pace_hz > 360.0) pace_hz = 60.0;
+			uint64_t target_ns = (uint64_t)(1000000000.0 / pace_hz);
 			if (s_last_frame_ns > 0 && now_ns > s_last_frame_ns)
 			{
 				uint64_t elapsed = now_ns - s_last_frame_ns;

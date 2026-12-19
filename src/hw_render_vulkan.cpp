@@ -266,11 +266,13 @@ static void VkCb_SetImage(void* handle, const struct retro_vulkan_image* image,
 {
 	(void)handle;
 	if (!image) return;
+	if (g_queue_lock_init) g_queue_lock.lock();
 	g_pending_image = *image;
 	g_pending_image_valid = true;
 	g_pending_num_semaphores = (num_semaphores > 8) ? 8 : num_semaphores;
 	for (uint32_t i = 0; i < g_pending_num_semaphores; i++) g_pending_semaphores[i] = semaphores[i];
 	g_pending_src_queue_family = src_queue_family;
+	if (g_queue_lock_init) g_queue_lock.unlock();
 }
 
 static uint32_t VkCb_GetSyncIndex(void* handle)
@@ -293,7 +295,9 @@ static void VkCb_SetCommandBuffers(void* handle, uint32_t num_cmd, const VkComma
 {
 	(void)handle;
 	if (!cmd || num_cmd == 0) return;
+	if (g_queue_lock_init) g_queue_lock.lock();
 	g_pending_core_cmds.insert(g_pending_core_cmds.end(), cmd, cmd + num_cmd);
+	if (g_queue_lock_init) g_queue_lock.unlock();
 }
 
 static void VkCb_WaitSyncIndex(void* handle)
@@ -319,7 +323,9 @@ static void VkCb_UnlockQueue(void* handle)
 static void VkCb_SetSignalSemaphore(void* handle, VkSemaphore semaphore)
 {
 	(void)handle;
+	if (g_queue_lock_init) g_queue_lock.lock();
 	g_pending_signal_semaphore = semaphore;
+	if (g_queue_lock_init) g_queue_lock.unlock();
 }
 
 // ---------------------------------------------------------------------------
@@ -1051,9 +1057,10 @@ void VkHwContextDestroy()
 {
 	if (!g_hw_active) return;
 
-	bool destroy_timed_out = false;
+	bool destroy_skipped_or_timed_out = false;
 	if ((g_skip_context_destroy || g_destroy_never_returns) && g_context_live && g_hw_cb.context_destroy)
 	{
+		destroy_skipped_or_timed_out = true;
 		VkHwLog("pulando context_destroy - este core nao retorna ou foi marcado para pular");
 	}
 	else if (g_context_live && g_hw_cb.context_destroy)
@@ -1071,7 +1078,7 @@ void VkHwContextDestroy()
 		{
 			if (WaitForSingleObject(h, 3000) == WAIT_TIMEOUT)
 			{
-				destroy_timed_out = true;
+				destroy_skipped_or_timed_out = true;
 				g_destroy_never_returns = true;
 				VkHwLog("context_destroy do core nao retornou em 3s - seguindo sem ele; nao sera chamado de novo nesta sessao");
 			}
@@ -1093,7 +1100,7 @@ void VkHwContextDestroy()
 	g_pending_core_cmds.clear();
 	memset(&g_hw_cb, 0, sizeof(g_hw_cb));
 
-	if (!destroy_timed_out)
+	if (!destroy_skipped_or_timed_out)
 	{
 		VkHwShutdown();
 	}
@@ -1127,6 +1134,21 @@ bool VkHwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	if (!g_vk_ready || !dest) return false;
 	if (width == 0 || height == 0 || !g_pending_image_valid || g_pending_image.create_info.image == VK_NULL_HANDLE)
 	{
+		VkHwFlushPending();
+		g_pending_image_valid = false;
+		return false;
+	}
+	// Staging buffer is sized for 4-byte (32-bit) texels: refuse HDR/64-bit formats
+	// to prevent GPU buffer overflow in vkCmdCopyImageToBuffer.
+	const VkFormat src_fmt = g_pending_image.create_info.format;
+	const bool fmt_ok_4bpp = (src_fmt == VK_FORMAT_B8G8R8A8_UNORM || src_fmt == VK_FORMAT_B8G8R8A8_SRGB ||
+	                          src_fmt == VK_FORMAT_R8G8B8A8_UNORM || src_fmt == VK_FORMAT_R8G8B8A8_SRGB ||
+	                          src_fmt == VK_FORMAT_A8B8G8R8_UNORM_PACK32 || src_fmt == VK_FORMAT_A8B8G8R8_SRGB_PACK32 ||
+	                          src_fmt == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || src_fmt == VK_FORMAT_A2R10G10B10_UNORM_PACK32 ||
+	                          src_fmt == VK_FORMAT_UNDEFINED);
+	if (!fmt_ok_4bpp)
+	{
+		VkHwLog("Formato Vulkan nao suportado (nao 4-bpp): %d", (int)src_fmt);
 		VkHwFlushPending();
 		g_pending_image_valid = false;
 		return false;

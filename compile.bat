@@ -128,6 +128,7 @@ cl.exe /nologo /MT /O2 /Oi /Ot /fp:fast /FS /W3 /WX /std:c++20 /EHsc /GR- /guard
     src\cloud_sync.cpp ^
     src\web_admin.cpp ^
     src\voice_chat.cpp ^
+    src\voice_dsp.cpp ^
     src\tray_manager.cpp ^
     src\desktop_chat.cpp ^
     src\color_correction.cpp ^
@@ -179,8 +180,8 @@ if exist cores\*.dll (
     copy /Y cores\*.dll app\cores\ >nul 2>&1
 )
 
-rem Gerar version.json automatico
-powershell -NoProfile -Command "$size = (Get-Item 'app\%APP_EXE%').Length; $date = (Get-Date -Format 'yyyy-MM-dd'); $json = @{ version = '%APP_VER%'; title = 'Karamelo v%APP_VER%'; release_date = $date; notes = 'Versao de producao Karamelo'; exe_url = 'https://karamelo-emu.com/downloads/Karamelo.exe'; exe_size = $size; exe_sha256 = ''; zip_url = 'https://karamelo-emu.com/downloads/Karamelo_v%APP_VER%_Win64.zip'; force_full_package = $false } | ConvertTo-Json -Depth 4; Set-Content -Path 'app\version.json' -Value $json -Encoding UTF8"
+rem Gerar version.json automatico (com SHA-256 real do executavel)
+powershell -NoProfile -Command "$size = (Get-Item 'app\%APP_EXE%').Length; $sha = (Get-FileHash 'app\%APP_EXE%' -Algorithm SHA256).Hash.ToLower(); $date = (Get-Date -Format 'yyyy-MM-dd'); $json = @{ version = '%APP_VER%'; exe_version = '%APP_VER%'; title = 'Karamelo v%APP_VER%'; release_date = $date; notes = 'Versao de producao Karamelo'; exe_url = 'https://karamelo-emu.com/downloads/Karamelo.exe'; exe_size = $size; exe_sha256 = $sha; zip_url = 'https://karamelo-emu.com/downloads/Karamelo_v%APP_VER%_Win64.zip'; force_full_package = $false } | ConvertTo-Json -Depth 4; Set-Content -Path 'app\version.json' -Value $json -Encoding UTF8"
 echo [VERSION.JSON] Gerado em app\version.json (v%APP_VER%)
 echo.
 echo ==================================================

@@ -205,20 +205,25 @@ static bool HttpPostTelemetry(const std::string& url, const std::string& json_pa
     WinHttpCloseHandle(session);
     return success;
 #else
-    std::error_code tec;
-    fs::path tmp_dir = fs::temp_directory_path(tec);
-    if (tec) return false;
-    std::string tmp_json = (tmp_dir / ("karamelo_telemetry_" + std::to_string((unsigned long long)getpid()) + ".json")).string();
-    FILE* tf = fopen(tmp_json.c_str(), "w");
-    if (!tf) return false;
-    fwrite(json_payload.data(), 1, json_payload.size(), tf);
-    fclose(tf);
+    if (url.rfind("https://", 0) != 0) return false;
+    char tmpl[] = "/tmp/karamelo_telemetry_XXXXXX";
+    int fd = mkstemp(tmpl);
+    if (fd < 0) return false;
+    fchmod(fd, 0600);
+    ssize_t w = write(fd, json_payload.data(), json_payload.size());
+    close(fd);
+    if (w != (ssize_t)json_payload.size()) {
+        unlink(tmpl);
+        return false;
+    }
+    std::string tmp_json = tmpl;
 
     std::vector<std::string> args = {
-        "curl", "-s", "-f", "--max-time", "5", "-X", "POST",
+        "curl", "-s", "-f", "--proto", "=https", "--proto-redir", "=https",
+        "--max-time", "5", "-X", "POST",
         "-H", "Content-Type: application/json",
         "--data-binary", "@" + tmp_json,
-        url, "-o", "/dev/null"
+        "-o", "/dev/null", "--", url
     };
 
     std::vector<char*> argv;

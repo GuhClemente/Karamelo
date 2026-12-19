@@ -8,7 +8,7 @@ emulação. Este arquivo diz qual projeto está por trás de cada DLL.
 
 Cada core foi verificado de duas formas, sem confiar no nome do arquivo:
 
-1. **Tabela de exports do PE** — os 41 arquivos exportam os seis símbolos que a
+1. **Tabela de exports do PE** — os 43 arquivos (42 motores distintos) exportam os seis símbolos que a
    API libretro exige (`retro_api_version`, `retro_init`, `retro_run`,
    `retro_load_game`, `retro_get_system_info`, `retro_set_environment`).
 2. **Extensões declaradas pelo próprio core**, que são a assinatura do sistema.
@@ -161,7 +161,7 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | Zelda OoT (Ship of Harkinian) | 🪟🐧🍎 | [harbourmasters/shipwright](https://github.com/harbourmasters/shipwright) |
 | Zelda MM (2 Ship 2 Harkinian) | 🪟🐧🍎 | [2ship2harkinian/2ship2harkinian](https://github.com/2ship2harkinian/2ship2harkinian) |
 | Star Fox 64 (Starship) | 🪟🐧 | [harbourmasters/starship](https://github.com/harbourmasters/starship) |
-| Star Fox (SNES, Enhanced) | 🪟🐧🍎 | [kandowontu/starfox-enhanced](https://github.com/kandowontu/starfox-enhanced) |
+| Star Fox (SNES, Enhanced) | 🪟🐧🍎 | [kandowontu2/starfox-enhanced](https://github.com/kandowontu2/starfox-enhanced) |
 | Mario Kart 64 (SpaghettiKart) | 🪟🐧🍎 | [harbourmasters/spaghettikart](https://github.com/harbourmasters/spaghettikart) |
 | Perfect Dark | 🪟🍎 | [perfect-dark-pc-port/perfect_dark](https://github.com/perfect-dark-pc-port/perfect_dark) |
 | Super Mario 64 Coop Deluxe | 🪟🐧🍎 | [coop-deluxe/sm64coopdx](https://github.com/coop-deluxe/sm64coopdx) |
@@ -261,8 +261,10 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | Gran Turismo 2 | 🪟🐧🍎 | [dubrovskiy-yevhen-stakelogic/gt-2-pc](https://github.com/dubrovskiy-yevhen-stakelogic/gt-2-pc) |
 | MediEvil | 🪟🐧🍎 | [BlackLabelHQ/MediEvilRecomp](https://github.com/BlackLabelHQ/MediEvilRecomp) |
 | Conker's Bad Fur Day | 🪟🐧 | [DahSidiAbdallah/ConkerBFDReloaded](https://github.com/DahSidiAbdallah/ConkerBFDReloaded) |
+| Parasite Eve | 🪟🐧🍎 | [khasinski/parasite-eve-pc](https://github.com/khasinski/parasite-eve-pc) |
+| Parasite Eve II HD Remaster | 🪟🐧🍎 | [faligame/Parasite-Eve-2-HD-Remaster](https://github.com/faligame/Parasite-Eve-2-HD-Remaster) |
 
-**73 de 115 têm build Linux** e **52 de 115 têm build macOS** (Apple Silicon /
+**75 de 117 têm build Linux** e **54 de 117 têm build macOS** (Apple Silicon /
 Universal), verificado em 28/11/2026 contra a release mais recente de cada
 repositório (adicionados ports das Ondas 1, 2, 3 e 4: DK64, Paper Mario 64, Twilight Princess, Link's Awakening HD, JSRF, Two Towers, Silent Hill, P.T., Mega Man X, Ninja Gaiden Black, SMS, Luigi's Mansion, Shaolin Monks, Jet Force Gemini, Forza Horizon, Lost Odyssey, Zelda 3, Splinter Cell DA, Mercenaries, Fable II, GoldenEye XBLA, CTR High Octane, Minish Cap, TriAevum, Top Gear, SSF2T HD Remix, Castlevania 64, Rondo of Blood, Street Fighter III, Animal Crossing City Folk, Road Rash Trilogy, Syndicate Plus, Need for Speed Hot Pursuit 2, The Simpsons Arcade, Ridge Racer V (Fukami), Screamer Rally, GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4; Burnout 3, Skate 3, Mario Kart Wii e Super Hang-On Ultimate ficaram fora do menu, e Zelda 64: Recompiled e Ghostship sairam em 29/11/2026 por serem uma segunda versao de um jogo que ja esta no menu - ver "Fora do menu" abaixo). Os outros publicam build utilizável apenas no Windows por este
 app. Revisado em 18/10/2026: F-Zero X ganhou build Linux (🪟🐧🍎). No macOS, o Karamelo suporta pacotes `.app`, arquivos `.zip`,
@@ -597,7 +599,7 @@ Skate 3, quando o arquivo for confirmado limpo): tirar o `hidden`, subir o
 | Sly Cooper (ProjectCane) | 🪟🐧 | [theclub654/ProjectCane](https://github.com/theclub654/ProjectCane) |
 
 O catálogo tem **uma versão por jogo e por console** (regra em
-`docs/PORTS_CATALOG.md`). Estes dois funcionam, mas ficaram de fora em
+`docs/PORTS_CATALOG.md`). Estes três funcionam, mas ficaram de fora em
 29/11/2026 porque o menu já tem outra versão do mesmo jogo. **Não entram na
 tabela acima nem em nenhuma contagem**; ficam no catálogo com `"hidden": true`
 e o motivo em `notes`, e quem já instalou continua com a pasta:
@@ -616,7 +618,7 @@ e o motivo em `notes`, e quem já instalou continua com a pasta:
 | The Darkness (Xbox 360) | 🪟 | [portingpete/The-Darkness-Recomp](https://github.com/portingpete/The-Darkness-Recomp) |
 
 **Não entra na tabela acima nem em nenhuma contagem.** A entrada existe no
-código (`hidden = true` em `src/port_runner.cpp`) e funciona — dump preparado
+catálogo (`"hidden": true` em `data/ports.json`) e funciona — dump preparado
 e jogo aberto em 27/09/2026 com um disco real —, mas o runtime do projeto ainda
 está instável demais para oferecer, então fica fora do menu e do site até
 segunda ordem. Para testar: `Karamelo.exe --prepare-port TheDarknessRecomp`.

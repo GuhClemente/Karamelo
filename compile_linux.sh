@@ -42,7 +42,7 @@ fi
 echo "[INFO] SDL3 estatico pronto em build/sdl3_linux/libSDL3.a"
 
 # Flags comuns
-COMMON_INCLUDES="-Iinclude -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -Ithird_party/libchdr/include -Ithird_party/libchdr -Ithird_party/SDL3/include -Ithird_party/Vulkan-Headers/include -Ithird_party/libretro-common/include"
+COMMON_INCLUDES="-Iinclude -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -Ithird_party/libchdr/include -Ithird_party/libchdr -Ithird_party/SDL3/include -Ithird_party/Vulkan-Headers/include"
 COMMON_DEFS="-D_GNU_SOURCE -DRC_CLIENT_SUPPORTS_HASH -DZSTD_DISABLE_ASM"
 
 # 3. Compilar libchdr (C)
@@ -91,6 +91,7 @@ KARAMELO_SRCS=(
     src/cloud_sync.cpp
     src/web_admin.cpp
     src/voice_chat.cpp
+    src/voice_dsp.cpp
     src/tray_manager.cpp
     src/desktop_chat.cpp
     src/color_correction.cpp
@@ -134,6 +135,7 @@ g++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     tests/test_input_mouse.cpp \
     tests/test_menu_nav.cpp \
     tests/test_cloud_live.cpp \
+    tests/test_voice_dsp.cpp \
     tests/test_upscaling_accessibility.cpp \
     build/linux_obj/karamelo_math.o \
     build/linux_obj/netplay_protocol.o \
@@ -149,6 +151,7 @@ g++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     build/linux_obj/cloud_sync.o \
     build/linux_obj/web_admin.o \
     build/linux_obj/voice_chat.o \
+    build/linux_obj/voice_dsp.o \
     build/linux_obj/tray_manager.o \
     build/linux_obj/desktop_chat.o \
     build/linux_obj/color_correction.o \

@@ -441,6 +441,8 @@ static void PresentFrame(HWND hwnd);
 
 // Last-resort crash reporter: writes the faulting address as an offset into
 // the executable, which maps straight to a function in the .map file.
+static DWORD g_main_thread_id = 0;
+
 static LONG WINAPI CrashHandler(EXCEPTION_POINTERS* ep)
 {
 	HMODULE base = GetModuleHandleA(NULL);
@@ -538,13 +540,11 @@ static LONG WINAPI CrashHandler(EXCEPTION_POINTERS* ep)
 	// loss than the resources that thread leaks by not unwinding cleanly -
 	// kill just this thread and let the app (UI, core thread, everything
 	// else already running) keep going.
-	if (fault_mod && fault_mod != base)
+	// NEVER TerminateThread the main UI thread — only third-party core worker
+	// threads faulting outside our executable may be terminated to keep the UI alive.
+	if (fault_mod && fault_mod != base &&
+	    g_main_thread_id != 0 && GetCurrentThreadId() != g_main_thread_id)
 	{
-		// If this thread happened to be inside one of our own locked sections
-		// (e.g. a core callback that touches CoreSetToast) when it faulted,
-		// TerminateThread below never runs its LeaveCriticalSection - recreate
-		// only the locks this exact thread owns before killing it, or that
-		// lock stays wedged forever with no crash to explain why.
 		CoreRecoverLocksHeldByThread(GetCurrentThreadId());
 		TerminateThread(GetCurrentThread(), 1);
 	}
@@ -1087,7 +1087,16 @@ static DWORD s_pad_seen_tick[4] = {}; // when each slot appeared, 0 while it is 
 
 static void PollGamepad()
 {
-	if (MenuGetDsuEnabled()) DsuClientPoll();
+	static bool s_dsu_active = false;
+	const bool want_dsu = MenuGetDsuEnabled();
+	if (want_dsu && !s_dsu_active)
+		s_dsu_active = DsuClientInit("127.0.0.1", 26760);
+	else if (!want_dsu && s_dsu_active)
+	{
+		DsuClientShutdown();
+		s_dsu_active = false;
+	}
+	if (s_dsu_active) DsuClientPoll();
 	// Any connected pad drives the menu. Which one gets slot 0 depends on what Windows
 	// found first, so after a restart the pad in the player's hands could be slot 1
 	// and the menu did not react to it. Who plays as whom in a game is decided elsewhere.
@@ -1300,6 +1309,7 @@ static void BlitToDc(HDC hdc, HWND hwnd)
 	// flickered for as long as it was open. Without it, this extra copy is not needed.
 	static HDC s_compose_dc = NULL;
 	static HBITMAP s_compose_bmp = NULL;
+	static HGDIOBJ s_compose_old = NULL;
 	static int s_compose_w = 0, s_compose_h = 0;
 	HDC target = hdc;
 	if (hwnd == g_hwnd && DesktopChatOverlayHasContent())
@@ -1310,7 +1320,8 @@ static void BlitToDc(HDC hdc, HWND hwnd)
 			HBITMAP bmp = CreateCompatibleBitmap(hdc, client.right, client.bottom);
 			if (bmp)
 			{
-				SelectObject(s_compose_dc, bmp);
+				HGDIOBJ prev = SelectObject(s_compose_dc, bmp);
+				if (!s_compose_old) s_compose_old = prev;
 				if (s_compose_bmp) DeleteObject(s_compose_bmp);
 				s_compose_bmp = bmp;
 				s_compose_w = client.right;
@@ -1645,8 +1656,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		// Keep reading gamepads even when another window has focus (Alt+Tab).
 		// Keyboard and mouse input remain gated by foreground focus in core_runner.cpp.
 		SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
-		// Hot swap notices ("8BitDo agora e P1") on screen, about 3 seconds.
-		GamepadSetNoticeCallback([](const char* message) { CoreSetToast(message, 180); });
+		// Hot swap notices ("8BitDo agora e P1") on screen, queued so they don't clobber startup/RA toasts.
+		GamepadSetNoticeCallback([](const char* message) { CoreQueueToast(message, 150); });
 		if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO))
 		{
 			if (lf) fprintf(lf, "[INFO] [SDL3] inicializado, versao=%d\n", SDL_GetVersion());
@@ -1794,7 +1805,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		HwReleaseCurrent();
 		VkHwIsAvailable();
 		D3D11HwIsAvailable();
-		MenuInit();
+		g_main_thread_id = GetCurrentThreadId();
+	MenuInit();
 		int r = NetplaySelfTest(__argv[2], __argv[3], __argv[4], __argv[5], atoi(__argv[6]), (unsigned)atoi(__argv[7]), __argv[8]);
 		TerminateProcess(GetCurrentProcess(), (UINT)r);
 		return r;
@@ -2145,6 +2157,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	InitBackbuffer(hdc);
 	ReleaseDC(hwnd, hdc);
 
+	g_main_thread_id = GetCurrentThreadId();
 	MenuInit();
 	TrayManagerInit(hwnd);
 	for (int i = 1; i < __argc; i++)
@@ -2201,6 +2214,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	HwReleaseCurrent();
 	VkHwIsAvailable();
 	D3D11HwIsAvailable();
+
+	// Queue version toast before async subsystems (RetroAchievements, Cloud,
+	// Gamepad) start firing notifications so the player always reads it first.
+	CoreQueueToast(APP_NAME " v" APP_VERSION " (" APP_ARCH ")", 180);
 
 	RaInit();
 	UpdaterInit();

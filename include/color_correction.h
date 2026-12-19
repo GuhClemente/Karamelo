@@ -20,7 +20,8 @@ enum LutMode {
     LUT_MODE_SONY_PVM = 1,       // Fósforo SMPTE-C quente de monitores profissionais
     LUT_MODE_GAMEBOY_DMG = 2,    // LCD monocromático verde clássico de 1989
     LUT_MODE_GBC_CORRECT = 3,    // Correção gama e dessaturação para Game Boy Color
-    LUT_MODE_NOIR = 4            // Escala de cinza de alto contraste cinematográfico
+    LUT_MODE_NOIR = 4,           // Escala de cinza de alto contraste cinematográfico
+    LUT_MODE_CUSTOM = 5          // Arquivo .cube customizado carregado externamente
 };
 
 // Inicialização de tabelas e precomputação

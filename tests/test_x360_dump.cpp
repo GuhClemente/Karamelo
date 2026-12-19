@@ -156,6 +156,10 @@ TEST_CASE(X360XisoRejectsTraversalNames)
     std::vector<x360::XisoFile> files;
     std::string err;
     ASSERT_FALSE(x360::XisoListFromMemory(MakeXiso(".."), files, err));
+    ASSERT_FALSE(x360::XisoListFromMemory(MakeXiso("CON"), files, err));
+    ASSERT_FALSE(x360::XisoListFromMemory(MakeXiso("nul.xex"), files, err));
+    ASSERT_FALSE(x360::XisoListFromMemory(MakeXiso("COM1.bin"), files, err));
+    ASSERT_FALSE(x360::XisoListFromMemory(MakeXiso("badname."), files, err));
     ASSERT_FALSE(x360::XisoListFromMemory(std::vector<uint8_t>(80 * 1024, 0), files, err));
 }
 

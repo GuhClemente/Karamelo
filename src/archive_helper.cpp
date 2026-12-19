@@ -5,6 +5,7 @@
 #include <spawn.h>
 #include <sys/wait.h>
 #include <signal.h>
+#include <poll.h>
 #include <unistd.h>
 #include <fcntl.h>
 extern char **environ;
@@ -400,12 +401,13 @@ std::string ArchiveResolveCoreForPath(const std::string& file_path, const std::s
 
 	if (ext == ".bin" || ext == ".rom" || ext == ".dsk" || ext == ".cas")
 	{
-		if (in("NeoGeo")) return "cores/neogeo.dll";
+		if (in("NeoGeo") && !in("NeoGeoPocket")) return "cores/neogeo.dll";
 		if (in("Atari5200")) return "cores/atari5200.dll";
 		if (in("Atari7800")) return "cores/atari7800.dll";
 		if (in("Atari")) return "cores/atari2600.dll";
 		if (in("Genesis")) return "cores/genesis.dll";
 		if (in("32X")) return "cores/32x.dll";
+		if (in("SNES")) return "cores/snes.dll";
 		if (in("NES")) return "cores/nes.dll";
 		if (in("Saturn")) return "cores/saturn.dll";
 		if (in("PlayStation2") || in("PS2")) return "cores/ps2.dll";
@@ -415,6 +417,8 @@ std::string ArchiveResolveCoreForPath(const std::string& file_path, const std::s
 		if (in("Amiga")) return "cores/amiga.dll";
 		if (in("3DO")) return "cores/3do.dll";
 		if (in("Coleco")) return "cores/coleco.dll";
+		if (in("FMTowns") || in("FM-Towns") || in("Towns")) return "cores/fmtowns.dll";
+		if (in("PC98") || in("PC-98")) return "cores/pc98.dll";
 		return "cores/genesis.dll";
 	}
 
@@ -652,11 +656,49 @@ static int RunHiddenCommandCaptureOutput(const std::vector<std::string>& argv, u
 	char buf[4096];
 	ssize_t n;
 	while ((n = read(pipefd[0], buf, sizeof(buf))) > 0)
-		out_output.append(buf, (size_t)n);
+	// Non-blocking poll loop with monotonic deadline so a stalled extractor
+	// cannot hang read() past timeout_ms and EINTR never truncates output.
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+	bool timed_out = false;
+	for (;;)
+	{
+		auto now = std::chrono::steady_clock::now();
+		if (now >= deadline) { timed_out = true; break; }
+		int rem_ms = (int)std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+		if (rem_ms > 200) rem_ms = 200;
+		struct pollfd pfd{};
+		pfd.fd = pipefd[0];
+		pfd.events = POLLIN | POLLHUP;
+		int pr = poll(&pfd, 1, rem_ms);
+		if (pr < 0)
+		{
+			if (errno == EINTR) continue;
+			break;
+		}
+		if (pr == 0) continue;
+		ssize_t n = read(pipefd[0], buf, sizeof(buf));
+		if (n > 0)
+		{
+			out_output.append(buf, (size_t)n);
+		}
+		else if (n == 0)
+		{
+			break; // EOF
+		}
+		else if (errno != EINTR && errno != EAGAIN)
+		{
+			break;
+		}
+	}
 	close(pipefd[0]);
 
-	unsigned elapsed_ms = 0;
 	int status = 0;
+	if (timed_out)
+	{
+		kill(pid, SIGKILL);
+		while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
+		return -1;
+	}
 	for (;;)
 	{
 		pid_t r = waitpid(pid, &status, WNOHANG);
@@ -666,35 +708,37 @@ static int RunHiddenCommandCaptureOutput(const std::vector<std::string>& argv, u
 			if (errno == EINTR) continue;
 			break;
 		}
-		if (elapsed_ms >= timeout_ms)
+		if (std::chrono::steady_clock::now() >= deadline)
 		{
 			kill(pid, SIGKILL);
-			waitpid(pid, &status, 0);
+			while (waitpid(pid, &status, 0) == -1 && errno == EINTR) {}
 			return -1;
 		}
-		usleep(50 * 1000);
-		elapsed_ms += 50;
+		usleep(20 * 1000);
 	}
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 #endif
 }
 
-// Lists the archive's entry names (no extraction) and rejects it if any
-// entry could escape dest_dir: a ".." path component, a leading path
-// separator, or a drive letter. Archives handled by this function are not
-// always trustworthy input - a Ports & Recomp download comes from whatever
-// repo a PortDefinition points at, and this same function extracts
-// user-supplied ROM zips too. The extractor itself does not contain paths
-// on its own, so this has to happen before the real extraction, not after.
+// Rejects any archive whose listing contains path traversal (".."), absolute
+// paths, drive letters, OR symlink/hardlink entries (Symlink Zip Slip).
 static bool ArchiveHasUnsafeEntry(const std::string& archive_path)
 {
 	std::string output;
+	bool check_tar_verbose_links = false;
 #ifdef _WIN32
-	int exit_code = RunHiddenCommandCaptureOutput({ "tar.exe", "-tf", archive_path }, 30000, output);
+	// -tvf prints mode chars ('l' = symlink, 'h' = hardlink) + entry path
+	int exit_code = RunHiddenCommandCaptureOutput({ "tar.exe", "-tvf", archive_path }, 30000, output);
+	check_tar_verbose_links = (exit_code == 0);
+	if (exit_code != 0)
+	{
+		output.clear();
+		exit_code = RunHiddenCommandCaptureOutput({ "tar.exe", "-tf", archive_path }, 30000, output);
+	}
 #else
 	int exit_code = -1;
 	std::string ext = fs::path(archive_path).extension().string();
-	std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+	std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)std::tolower(c); });
 #ifdef __APPLE__
 	if (ext == ".dmg")
 	{
@@ -704,7 +748,7 @@ static bool ArchiveHasUnsafeEntry(const std::string& archive_path)
 	if (ext == ".7z" || ext == ".rar")
 	{
 		std::string raw_output;
-		exit_code = RunHiddenCommandCaptureOutput({ "7z", "l", "-slt", archive_path }, 30000, raw_output);
+		exit_code = RunHiddenCommandCaptureOutput({ "7z", "l", "-slt", "--", archive_path }, 30000, raw_output);
 		if (exit_code == 0)
 		{
 			std::stringstream ss(raw_output);
@@ -713,6 +757,8 @@ static bool ArchiveHasUnsafeEntry(const std::string& archive_path)
 			while (std::getline(ss, line))
 			{
 				if (!line.empty() && line.back() == '\r') line.pop_back();
+				if (line.rfind("Symbolic Link = ", 0) == 0 && line.size() > 16) return true;
+				if (line.rfind("Hard Link = ", 0) == 0 && line.size() > 12) return true;
 				if (line.rfind("Path = ", 0) == 0)
 				{
 					if (first_path) { first_path = false; continue; }
@@ -720,35 +766,29 @@ static bool ArchiveHasUnsafeEntry(const std::string& archive_path)
 				}
 			}
 		}
-		// Same fallbacks as the extraction in ArchiveExtractAll: macOS ships no
-		// 7z at all, and its tar is bsdtar (libarchive), which reads both.
 		if (exit_code != 0 && ext == ".rar")
 		{
 			output.clear();
-			exit_code = RunHiddenCommandCaptureOutput({ "unrar", "lb", archive_path }, 30000, output);
+			exit_code = RunHiddenCommandCaptureOutput({ "unrar", "lb", "--", archive_path }, 30000, output);
 		}
 		if (exit_code != 0)
 		{
 			output.clear();
-			exit_code = RunHiddenCommandCaptureOutput({ "bsdtar", "-tf", archive_path }, 30000, output);
+			exit_code = RunHiddenCommandCaptureOutput({ "bsdtar", "-tvf", archive_path }, 30000, output);
+			check_tar_verbose_links = (exit_code == 0);
 		}
 	}
 	else if (ext == ".zip")
 	{
-		exit_code = RunHiddenCommandCaptureOutput({ "unzip", "-Z1", archive_path }, 30000, output);
+		exit_code = RunHiddenCommandCaptureOutput({ "unzip", "-Z1", "--", archive_path }, 30000, output);
 	}
 	else
 	{
-		exit_code = RunHiddenCommandCaptureOutput({ "tar", "-tf", archive_path }, 30000, output);
+		exit_code = RunHiddenCommandCaptureOutput({ "tar", "-tvf", archive_path }, 30000, output);
+		check_tar_verbose_links = (exit_code == 0);
 	}
 #endif
 
-	// The extractor couldn't even list this archive's contents (a format it
-	// can't parse, or it's genuinely corrupt, or -1: it couldn't even start) -
-	// the PowerShell fallback in ArchiveExtractAll would otherwise extract it
-	// completely unvalidated. Refusing it here is a real behavior change for
-	// whatever edge case that fallback existed for, but extracting something
-	// we could not check the paths of is worse.
 	if (exit_code != 0) return true;
 
 	auto has_dotdot_component = [](const std::string& p) {
@@ -771,11 +811,53 @@ static bool ArchiveHasUnsafeEntry(const std::string& archive_path)
 		if (!entry.empty() && entry.back() == '\r') entry.pop_back();
 		if (entry.empty()) continue;
 
+		if (check_tar_verbose_links)
+		{
+			// Reject symlink ('l') and hardlink ('h') entries from tar/bsdtar -tvf
+			if (entry[0] == 'l' || entry[0] == 'h') return true;
+			// Extract path field (after the 8 whitespace-separated columns of bsdtar/tar -tvf)
+			size_t pos = 0;
+			int cols = 0;
+			while (pos < entry.size() && cols < 8)
+			{
+				while (pos < entry.size() && (entry[pos] == ' ' || entry[pos] == '\t')) pos++;
+				if (pos >= entry.size()) break;
+				while (pos < entry.size() && entry[pos] != ' ' && entry[pos] != '\t') pos++;
+				cols++;
+			}
+			while (pos < entry.size() && (entry[pos] == ' ' || entry[pos] == '\t')) pos++;
+			if (pos < entry.size()) entry = entry.substr(pos);
+		}
+
 		if (has_dotdot_component(entry)) return true;
 		if (entry[0] == '/' || entry[0] == '\\') return true;
 		if (entry.size() >= 2 && entry[1] == ':') return true; // drive-letter absolute path
 	}
 	return false;
+}
+
+// Post-extraction defense-in-depth: ensures no symlink escaped dest_dir
+static bool ArchiveVerifyExtractedTree(const std::string& dest_dir)
+{
+	std::error_code ec;
+	fs::path root = fs::weakly_canonical(fs::path(dest_dir), ec);
+	if (ec || root.empty()) return false;
+	std::string prefix = root.string();
+	if (prefix.back() != '/' && prefix.back() != '\\')
+		prefix.push_back((char)fs::path::preferred_separator);
+
+	for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+	     !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+	{
+		std::error_code sec;
+		if (it->is_symlink(sec))
+		{
+			fs::path target = fs::weakly_canonical(it->path(), sec);
+			if (sec || target.string().rfind(prefix, 0) != 0)
+				return false;
+		}
+	}
+	return true;
 }
 
 bool ArchiveExtractAll(const std::string& archive_path, const std::string& dest_dir)
@@ -892,7 +974,14 @@ bool ArchiveExtractAll(const std::string& archive_path, const std::string& dest_
 	if (!ok) return false;
 #endif
 
-	return fs::exists(dest_dir, fs_ec) && !fs::is_empty(dest_dir, fs_ec);
+	if (!fs::exists(dest_dir, fs_ec) || fs::is_empty(dest_dir, fs_ec))
+		return false;
+	if (!ArchiveVerifyExtractedTree(dest_dir))
+	{
+		fs::remove_all(dest_dir, fs_ec);
+		return false;
+	}
+	return true;
 }
 
 bool ArchiveExtractRom(const std::string& archive_path, std::string& out_extracted_rom_path, std::string& out_core_dll)
@@ -905,7 +994,10 @@ bool ArchiveExtractRom(const std::string& archive_path, std::string& out_extract
 	std::string ext = ToLowerAscii(arch_path.extension().string());
 
 	// Special case: NeoGeo Arcade ROM sets (.zip) loaded directly by FBNeo/Geolith
-	if (archive_path.find("NeoGeo") != std::string::npos && ext == ".zip")
+	// Exclude NeoGeoPocket so roms/NeoGeoPocket/*.zip is never misrouted to neogeo.dll!
+	if (archive_path.find("NeoGeo") != std::string::npos &&
+	    archive_path.find("NeoGeoPocket") == std::string::npos &&
+	    ext == ".zip")
 	{
 		out_extracted_rom_path = archive_path;
 		out_core_dll = "cores/neogeo.dll";

@@ -171,9 +171,11 @@ static bool ParseManifestJson(const std::string& json, UpdateInfo& out)
 }
 
 // Version Comparison
+// Handles both 3-part semver (0.9.79) and Karamelo's 0.9x / 0.9xx decimal minor
+// series (0.98 == 0.980 < 0.981 < ... < 0.989 < 0.99 == 0.990 < 1.0).
 static std::vector<int> ParseVersionComponents(const std::string& ver)
 {
-	std::vector<int> parts;
+	std::vector<std::string> raw;
 	std::string clean;
 	for (char c : ver)
 	{
@@ -184,9 +186,22 @@ static std::vector<int> ParseVersionComponents(const std::string& ver)
 	std::string item;
 	while (std::getline(ss, item, '.'))
 	{
-		if (!item.empty())
+		if (!item.empty()) raw.push_back(item);
+	}
+
+	std::vector<int> parts;
+	parts.reserve(4);
+	for (size_t i = 0; i < raw.size(); ++i)
+	{
+		if (i == 1 && raw.size() == 2 && !parts.empty() && parts[0] == 0 && raw[1].size() < 3)
 		{
-			parts.push_back(atoi(item.c_str()));
+			std::string padded = raw[1];
+			while (padded.size() < 3) padded.push_back('0');
+			parts.push_back(atoi(padded.c_str()));
+		}
+		else
+		{
+			parts.push_back(atoi(raw[i].c_str()));
 		}
 	}
 	while (parts.size() < 4) parts.push_back(0);
@@ -206,12 +221,50 @@ bool UpdaterIsNewerVersion(const std::string& current_ver, const std::string& re
 	return false;
 }
 
+#ifdef _WIN32
+static std::string WideToUtf8Path(const wchar_t* w)
+{
+	if (!w || !w[0]) return "";
+	int len = WideCharToMultiByte(CP_UTF8, 0, w, -1, NULL, 0, NULL, NULL);
+	if (len <= 1) return "";
+	std::string out((size_t)(len - 1), '\0');
+	WideCharToMultiByte(CP_UTF8, 0, w, -1, out.data(), len, NULL, NULL);
+	return out;
+}
+
+static FILE* OpenUtf8File(const std::string& utf8_path, const wchar_t* mode)
+{
+	if (utf8_path.empty()) return NULL;
+	int wlen = MultiByteToWideChar(CP_UTF8, 0, utf8_path.c_str(), -1, NULL, 0);
+	if (wlen > 0)
+	{
+		std::wstring wpath((size_t)wlen, L'\0');
+		MultiByteToWideChar(CP_UTF8, 0, utf8_path.c_str(), -1, wpath.data(), wlen);
+		FILE* f = _wfopen(wpath.c_str(), mode);
+		if (f) return f;
+	}
+	return fopen(utf8_path.c_str(), (mode && mode[0] == L'w') ? "wb" : "rb");
+}
+#endif
+
 // Path Helpers
 static std::string GetExecutableDirectory()
 {
+#ifdef _WIN32
+	wchar_t wpath[2048] = { 0 };
+	DWORD n = GetModuleFileNameW(NULL, wpath, 2048);
+	std::string full_path = (n > 0 && n < 2048) ? WideToUtf8Path(wpath) : "";
+	if (full_path.empty())
+	{
+		char path[MAX_PATH] = { 0 };
+		GetModuleFileNameA(NULL, path, MAX_PATH);
+		full_path = path;
+	}
+#else
 	char path[MAX_PATH] = { 0 };
 	GetModuleFileNameA(NULL, path, MAX_PATH);
 	std::string full_path(path);
+#endif
 	size_t last_slash = full_path.find_last_of("\\/");
 	if (last_slash != std::string::npos)
 		return full_path.substr(0, last_slash);
@@ -220,6 +273,15 @@ static std::string GetExecutableDirectory()
 
 static std::string GetCurrentExecutablePath()
 {
+#ifdef _WIN32
+	wchar_t wpath[2048] = { 0 };
+	DWORD n = GetModuleFileNameW(NULL, wpath, 2048);
+	if (n > 0 && n < 2048)
+	{
+		std::string utf8 = WideToUtf8Path(wpath);
+		if (!utf8.empty()) return utf8;
+	}
+#endif
 	char path[MAX_PATH] = { 0 };
 	GetModuleFileNameA(NULL, path, MAX_PATH);
 	return std::string(path);
@@ -244,7 +306,7 @@ static std::string Sha256File(const std::string& path)
 {
 	std::string result;
 
-	FILE* f = fopen(path.c_str(), "rb");
+	FILE* f = OpenUtf8File(path, L"rb");
 	if (!f) return result;
 
 	BCRYPT_ALG_HANDLE alg = NULL;
@@ -411,8 +473,14 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 
 					DWORD avail = 0;
 					bool read_ok = true;
-					while (WinHttpQueryDataAvailable(request, &avail) && avail > 0)
+					for (;;)
 					{
+						if (!WinHttpQueryDataAvailable(request, &avail))
+						{
+							read_ok = false;
+							break;
+						}
+						if (avail == 0) break;
 						std::vector<char> buffer(avail);
 						DWORD read_bytes = 0;
 						if (!WinHttpReadData(request, buffer.data(), avail, &read_bytes) || read_bytes == 0)
@@ -503,6 +571,12 @@ static bool RunAndWait(const std::vector<std::string>& args, const std::string& 
 	int status = 0;
 	for (;;)
 	{
+		if (!g_updater_running.load())
+		{
+			kill(pid, SIGTERM);
+			waitpid(pid, &status, 0);
+			return false;
+		}
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid) break;
 		if (r < 0)
@@ -531,10 +605,11 @@ static bool RunAndWait(const std::vector<std::string>& args, const std::string& 
 // stalled transfer gives up after a minute rather than hanging the updater.
 static bool CurlToFile(const std::string& url, const std::string& dest_path, size_t expected_size)
 {
+	if (url.rfind("https://", 0) != 0) return false;
 	remove(dest_path.c_str());
 	bool ok = RunAndWait({ "curl", "-sSL", "--fail", "--proto", "=https", "--proto-redir", "=https",
 	                       "--connect-timeout", "15", "--speed-limit", "1", "--speed-time", "60",
-	                       "-o", dest_path, url }, dest_path, expected_size);
+	                       "-o", dest_path, "--", url }, dest_path, expected_size);
 	struct stat st;
 	if (ok && stat(dest_path.c_str(), &st) == 0)
 	{
@@ -590,15 +665,34 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 	// own JSON, GitHub asset names). --fail turns a 404 into a failure instead
 	// of an error page returned as the body - same contract as the WinHTTP
 	// path, which only accepts a 200.
+	if (url.rfind("https://", 0) != 0) return false;
 	std::string cmd = "curl -sSL --fail --proto =https --proto-redir =https --connect-timeout 15 "
 	                  "--speed-limit 1 --speed-time 60 ";
-	// Same as the WinHTTP path: GITHUB_TOKEN (CI only) authenticates GitHub API calls.
+	// Pass GITHUB_TOKEN (CI only) via a private 0600 curl config file instead of
+	// argv so local processes cannot read the secret from /proc/<pid>/cmdline.
+	std::string hdr_cfg;
 	const char* gh_token = getenv("GITHUB_TOKEN");
 	if (gh_token && gh_token[0] && url.rfind("https://api.github.com/", 0) == 0)
-		cmd += "-H " + ShellQuote(std::string("Authorization: Bearer ") + gh_token) + " ";
-	cmd += ShellQuote(url) + " 2>/dev/null";
+	{
+		char tmpl[] = "/tmp/karamelo_gh_hdr_XXXXXX";
+		int fd = mkstemp(tmpl);
+		if (fd >= 0)
+		{
+			fchmod(fd, 0600);
+			std::string line = std::string("header = \"Authorization: Bearer ") + gh_token + "\"\n";
+			(void)write(fd, line.data(), line.size());
+			close(fd);
+			hdr_cfg = tmpl;
+			cmd += "-K " + ShellQuote(hdr_cfg) + " ";
+		}
+	}
+	cmd += "-- " + ShellQuote(url) + " 2>/dev/null";
 	FILE* pipe = popen(cmd.c_str(), "r");
-	if (!pipe) return false;
+	if (!pipe)
+	{
+		if (!hdr_cfg.empty()) unlink(hdr_cfg.c_str());
+		return false;
+	}
 	std::vector<uint8_t> data;
 	uint8_t chunk[4096];
 	size_t n;
@@ -607,6 +701,7 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 		data.insert(data.end(), chunk, chunk + n);
 	}
 	int status = pclose(pipe);
+	if (!hdr_cfg.empty()) unlink(hdr_cfg.c_str());
 	if (status == -1 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) return false;
 	if (data.empty()) return false;
 	if (total_size_out) *total_size_out = data.size();
@@ -760,8 +855,8 @@ static void UpdaterThreadProc()
 				std::string actual_sha256 = Sha256File(new_exe_path);
 
 				std::string expected_lower = expected_sha256, actual_lower = actual_sha256;
-				std::transform(expected_lower.begin(), expected_lower.end(), expected_lower.begin(), ::tolower);
-				std::transform(actual_lower.begin(), actual_lower.end(), actual_lower.begin(), ::tolower);
+				std::transform(expected_lower.begin(), expected_lower.end(), expected_lower.begin(), [](unsigned char c){ return (char)std::tolower(c); });
+				std::transform(actual_lower.begin(), actual_lower.end(), actual_lower.begin(), [](unsigned char c){ return (char)std::tolower(c); });
 
 				if (actual_lower.empty() || actual_lower != expected_lower)
 				{
@@ -873,8 +968,8 @@ bool UpdaterApplyDownloaded()
 	// when the download finished.
 	std::string expected = UpdaterGetInfo().exe_sha256;
 	std::string actual = Sha256File(new_exe);
-	std::transform(expected.begin(), expected.end(), expected.begin(), ::tolower);
-	std::transform(actual.begin(), actual.end(), actual.begin(), ::tolower);
+	std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char c){ return (char)std::tolower(c); });
+	std::transform(actual.begin(), actual.end(), actual.begin(), [](unsigned char c){ return (char)std::tolower(c); });
 	if (expected.empty() || actual != expected) return false;
 
 	if (chmod(new_exe.c_str(), 0755) != 0) return false;
@@ -927,8 +1022,8 @@ bool UpdaterApplyAndRestart()
 	// finished.
 	std::string expected = UpdaterGetInfo().exe_sha256;
 	std::string actual = Sha256File(new_exe);
-	std::transform(expected.begin(), expected.end(), expected.begin(), ::tolower);
-	std::transform(actual.begin(), actual.end(), actual.begin(), ::tolower);
+	std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char c){ return (char)std::tolower(c); });
+	std::transform(actual.begin(), actual.end(), actual.begin(), [](unsigned char c){ return (char)std::tolower(c); });
 	if (expected.empty() || actual != expected)
 	{
 		std::error_code ec;

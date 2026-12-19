@@ -487,18 +487,26 @@ static bool HttpPostJson(const std::string& url, const std::string& json_payload
     WinHttpCloseHandle(session);
     return success;
 #else
-    // POSIX curl execution
-    std::string tmp_json = "scratch_crash.json";
-    FILE* tf = fopen(tmp_json.c_str(), "w");
-    if (!tf) return false;
-    fwrite(json_payload.data(), 1, json_payload.size(), tf);
-    fclose(tf);
+    // POSIX curl execution: private 0600 unique temp file + strict HTTPS + timeout + -f
+    if (url.rfind("https://", 0) != 0) return false;
+    char tmpl[] = "/tmp/karamelo_crash_XXXXXX";
+    int fd = mkstemp(tmpl);
+    if (fd < 0) return false;
+    fchmod(fd, 0600);
+    ssize_t w = write(fd, json_payload.data(), json_payload.size());
+    close(fd);
+    if (w != (ssize_t)json_payload.size()) {
+        unlink(tmpl);
+        return false;
+    }
+    std::string tmp_json = tmpl;
 
     std::vector<std::string> args = {
-        "curl", "-s", "-X", "POST",
+        "curl", "-s", "-f", "--proto", "=https", "--proto-redir", "=https",
+        "--connect-timeout", "10", "--max-time", "15", "-X", "POST",
         "-H", "Content-Type: application/json",
         "--data-binary", "@" + tmp_json,
-        url, "-o", "/dev/null"
+        "-o", "/dev/null", "--", url
     };
 
     std::vector<char*> argv;
@@ -545,7 +553,8 @@ void CrashReporterCheckAndDispatch() {
     if (g_transient_disabled) return;
     LoadDiagnosticsSettings();
 
-    if (!fs::exists(CRASH_DUMP_PATH)) {
+    std::error_code fsec;
+    if (!fs::exists(CRASH_DUMP_PATH, fsec) || fsec) {
         return;
     }
 
@@ -640,7 +649,7 @@ void CrashReporterCheckAndDispatch() {
         }
     }).detach();
 
-    CoreSetToast(Tr("RELATORIO DE FALHA ENVIADO AUTOMATICAMENTE A EQUIPE", "CRASH REPORT SENT AUTOMATICALLY TO THE TEAM"), 240);
+    CoreQueueToast(Tr("RELATORIO DE FALHA ENVIADO AUTOMATICAMENTE A EQUIPE", "CRASH REPORT SENT AUTOMATICALLY TO THE TEAM"), 240);
 }
 
 bool CrashReporterSendTest() {

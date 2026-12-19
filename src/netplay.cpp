@@ -26,6 +26,7 @@ typedef int socklen_t;
 #include <sys/ioctl.h>
 #include <net/if.h>
 #include <ifaddrs.h>
+#include <poll.h>
 #include <unistd.h>
 #include <errno.h>
 #include <string.h>
@@ -361,6 +362,7 @@ int NetplayGetPingMs()
 // the OS to reuse) at the exact moment the core thread is using it.
 bool NetplayStartHost(int port)
 {
+	if (port <= 0 || port > 65535) return false;
 	NetplayDisconnect();
 
 	{
@@ -547,6 +549,7 @@ static void SleepMs(unsigned ms)
 static bool SendAll(const void* data, size_t size)
 {
 	const char* p = (const char*)data;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
 	while (size > 0 && peer_sock != INVALID_SOCKET)
 	{
 		const int chunk = size > (1u << 20) ? (1 << 20) : (int)size;
@@ -560,11 +563,20 @@ static bool SendAll(const void* data, size_t size)
 		const int err = WSAGetLastError();
 		if (sent == SOCKET_ERROR && (err == WSAEWOULDBLOCK || err == EAGAIN))
 		{
+			if (std::chrono::steady_clock::now() >= deadline)
+				break;
+#ifdef _WIN32
 			fd_set wr;
 			FD_ZERO(&wr);
 			FD_SET(peer_sock, &wr);
-			timeval tv = { 5, 0 };
+			timeval tv = { 1, 0 };
 			if (select((int)peer_sock + 1, NULL, &wr, NULL, &tv) > 0) continue;
+#else
+			pollfd pfd{};
+			pfd.fd = peer_sock;
+			pfd.events = POLLOUT;
+			if (poll(&pfd, 1, 1000) > 0) continue;
+#endif
 		}
 		NetplayDisconnect();
 		CoreSetToast(Tr("NETPLAY: CONEXAO PERDIDA", "NETPLAY: CONNECTION LOST"), 120);
@@ -613,7 +625,8 @@ static bool SendInput(uint32_t frame, const NetInput& input)
 	pkt.echo_tick = last_peer_tick;   // lets the peer time its round trip
 	memcpy(pkt.buttons, input.buttons, sizeof(pkt.buttons));
 	memcpy(pkt.analog, input.analog, sizeof(pkt.analog));
-	if (pending_tick == 0) pending_tick = pkt.send_tick;
+	if (pending_tick == 0 || (int32_t)(pkt.send_tick - pending_tick) > 2000)
+		pending_tick = pkt.send_tick;
 	return SendAll(&pkt, sizeof(pkt));
 }
 
@@ -628,11 +641,12 @@ static void HandlePacket(const NetPacket& pk, const std::vector<uint8_t>& blob)
 		memcpy(in.analog, pk.analog, sizeof(in.analog));
 		sync_state.lockstep.SetRemote(pk.frame_seq, in);
 		last_peer_tick = pk.send_tick;
-		// Real round trip: the peer echoes back the timestamp we sent, so this
-		// measures the loop instead of the packet interval.
-		if (pk.echo_tick != 0 && pk.echo_tick == pending_tick)
+		// Real round trip: accept exact echo OR newer tick if the peer coalesced a burst,
+		// preventing pending_tick from freezing permanently after a multi-packet burst.
+		if (pk.echo_tick != 0 && pending_tick != 0 && (int32_t)(pk.echo_tick - pending_tick) >= 0)
 		{
-			ping_ms = (int)(TickCountMs() - pk.echo_tick);
+			int rtt = (int)(TickCountMs() - pk.echo_tick);
+			if (rtt >= 0 && rtt < 10000) ping_ms = rtt;
 			pending_tick = 0;
 		}
 		break;
@@ -719,12 +733,17 @@ static void PumpNetwork()
 {
 	if (net_state != NETPLAY_CONNECTED || peer_sock == INVALID_SOCKET) return;
 	static thread_local std::vector<uint8_t> chunk(256 * 1024);
-	for (;;)
+	// Bound total bytes read per pump call (8 MB) so a malicious flood cannot
+	// freeze the core/UI thread indefinitely inside recv() under net_lock.
+	size_t drained = 0;
+	constexpr size_t kMaxDrainPerPump = 8u * 1024u * 1024u;
+	while (drained < kMaxDrainPerPump)
 	{
 		int bytes = recv(peer_sock, (char*)chunk.data(), (int)chunk.size(), 0);
 		if (bytes > 0)
 		{
 			net_stream.Feed(chunk.data(), (size_t)bytes);
+			drained += (size_t)bytes;
 			continue;
 		}
 		if (bytes == 0)
@@ -768,7 +787,11 @@ void NetplayUpdate()
 			closesocket(listen_sock);
 			listen_sock = INVALID_SOCKET;
 
-			peer_ip_str = inet_ntoa(client_addr.sin_addr);
+			char ip_buf[INET_ADDRSTRLEN] = { 0 };
+			if (inet_ntop(AF_INET, &client_addr.sin_addr, ip_buf, sizeof(ip_buf)))
+				peer_ip_str = ip_buf;
+			else
+				peer_ip_str = "0.0.0.0";
 			sync_state = SyncState();
 			net_state = NETPLAY_CONNECTED;
 			status_str = "Connected with Player 2 (" + peer_ip_str + ")";

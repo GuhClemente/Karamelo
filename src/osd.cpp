@@ -64,6 +64,8 @@ static int s_fieldHeight = 360;
 
 static void RespawnStar(StarPoint& star, int fieldWidth, int fieldHeight, bool atRandomX)
 {
+	if (fieldWidth <= 0) fieldWidth = 640;
+	if (fieldHeight <= 0) fieldHeight = 360;
 	star.x = atRandomX ? (rand() % fieldWidth) : (fieldWidth - 1);
 	star.y = rand() % fieldHeight;
 	star.speed = 1 + (rand() % 4);

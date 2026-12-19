@@ -50,7 +50,7 @@ SDL3_LIBS="build/sdl3_macos/libSDL3.a \
     -framework QuartzCore -weak_framework CoreHaptics"
 
 # Flags comuns
-COMMON_INCLUDES="-Iinclude -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -Ithird_party/libchdr/include -Ithird_party/libchdr -Ithird_party/SDL3/include -Ithird_party/Vulkan-Headers/include -Ithird_party/libretro-common/include"
+COMMON_INCLUDES="-Iinclude -Ithird_party/rcheevos/include -Ithird_party/rcheevos/src -Ithird_party/libchdr/include -Ithird_party/libchdr -Ithird_party/SDL3/include -Ithird_party/Vulkan-Headers/include"
 COMMON_DEFS="-mmacosx-version-min=$MACOS_MIN -DRC_CLIENT_SUPPORTS_HASH -DZSTD_DISABLE_ASM -DGL_SILENCE_DEPRECATION"
 
 # 3. Compilar libchdr (C)
@@ -106,6 +106,7 @@ KARAMELO_SRCS=(
     src/cloud_sync.cpp
     src/web_admin.cpp
     src/voice_chat.cpp
+    src/voice_dsp.cpp
     src/tray_manager.cpp
     src/desktop_chat.cpp
     src/color_correction.cpp
@@ -155,6 +156,7 @@ clang++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     tests/test_input_mouse.cpp \
     tests/test_menu_nav.cpp \
     tests/test_cloud_live.cpp \
+    tests/test_voice_dsp.cpp \
     tests/test_upscaling_accessibility.cpp \
     build/macos_obj/karamelo_math.o \
     build/macos_obj/netplay_protocol.o \
@@ -170,6 +172,7 @@ clang++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     build/macos_obj/cloud_sync.o \
     build/macos_obj/web_admin.o \
     build/macos_obj/voice_chat.o \
+    build/macos_obj/voice_dsp.o \
     build/macos_obj/tray_manager.o \
     build/macos_obj/desktop_chat.o \
     build/macos_obj/color_correction.o \

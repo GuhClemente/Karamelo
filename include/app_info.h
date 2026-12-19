@@ -15,7 +15,7 @@
 // bar, the About page and anything the packaging writes out.
 #define APP_NAME        "Karamelo"
 #define APP_NAME_FULL   "Karamelo Emulador"
-#define APP_VERSION     "0.989"
+#define APP_VERSION     "0.990"
 #if defined(__APPLE__) && defined(__arm64__)
 #define APP_ARCH        "arm64"
 #elif defined(__APPLE__)
@@ -28,7 +28,7 @@
 #define APP_ARCH        "x86"
 #endif
 #define APP_EXE_BASE    "Karamelo"
-#define APP_EXE_NAME    "Karamelo_v0.989.exe"
+#define APP_EXE_NAME    "Karamelo_v0.990.exe"
 #define APP_GITHUB_REPO "GuhClemente/Karamelo"
 #define APP_SITE        "karamelo-emu.com"
 
@@ -39,7 +39,7 @@
 
 // Two different figures, because they are different things:
 //   FILES   - .dll files in cores/, what the About page counts at runtime
-//   ENGINES - distinct emulators, which is what "41 cores" ought to mean
+//   ENGINES - distinct emulators, which is what "42 cores" ought to mean
 // They differ by one: n64_parallel.dll is a byte-for-byte copy of n64.dll
 // under a second name, and both are referenced - the menu loads
 // n64_parallel.dll by name and n64.dll is the generic last resort. The

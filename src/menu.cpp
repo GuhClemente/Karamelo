@@ -133,10 +133,10 @@ static std::string current_title = "Karamelo";
 static std::string current_dir = "roms";
 static std::string status_msg = "Karamelo - karamelo-emu.com - @GuhClemente";
 
-static int setting_language = 0; // 0=Portugues, 1=English
+static std::atomic<int> setting_language{ 0 }; // 0=Portugues, 1=English
 
 const char* Tr(const char* pt, const char* en) {
-  return (setting_language == 1) ? en : pt;
+  return (setting_language.load(std::memory_order_relaxed) == 1) ? en : pt;
 }
 
 // Settings variables matching screenshots
@@ -600,16 +600,24 @@ static void MenuSaveSettings();
 // core-declared strings. Flat, not scoped per-core: two cores sharing an
 // option name (rare) would share this too, same tradeoff g_core_options
 // itself already makes.
+static std::mutex s_persisted_opts_mtx;
 static std::map<std::string, std::string> g_persisted_core_options;
 
 const char* MenuGetPersistedCoreOption(const char* key) {
   if (!key) return NULL;
+  thread_local std::string s_opt_readback;
+  std::lock_guard<std::mutex> lk(s_persisted_opts_mtx);
   auto it = g_persisted_core_options.find(key);
-  return (it != g_persisted_core_options.end()) ? it->second.c_str() : NULL;
+  if (it == g_persisted_core_options.end()) return NULL;
+  s_opt_readback = it->second;
+  return s_opt_readback.c_str();
 }
 void MenuSetPersistedCoreOption(const char* key, const char* value) {
   if (!key || !value) return;
-  g_persisted_core_options[key] = value;
+  {
+    std::lock_guard<std::mutex> lk(s_persisted_opts_mtx);
+    g_persisted_core_options[key] = value;
+  }
   MenuSaveSettings();
 }
 
@@ -923,7 +931,7 @@ std::string MenuResolveCoreForPath(const std::string &file_path,
     return "cores/nes.dll";
   if (ext == ".sfc" || ext == ".smc")
     return "cores/snes.dll";
-  if (ext == ".md" || ext == ".gen")
+  if (ext == ".md" || ext == ".gen" || ext == ".smd")
     return "cores/genesis.dll";
   if (ext == ".sms" || ext == ".gg" || ext == ".sg")
     return "cores/sms.dll";
@@ -1047,6 +1055,8 @@ std::string MenuResolveCoreForPath(const std::string &file_path,
       return "cores/genesis.dll";
     if (in("32X"))
       return "cores/32x.dll";
+    if (in("SNES"))
+      return "cores/snes.dll";
     if (in("NES"))
       return "cores/nes.dll";
     if (in("Saturn"))
@@ -2260,13 +2270,16 @@ static void ResetAllSettingsToDefault() {
   setting_n64_core = 0; // ParaLLEl N64 - see the comment on its declaration
   setting_n64_upscale = 0;
   setting_upscaler = 0;
-  setting_upscaler_sharpness = 5;
+  setting_upscaler_sharpness = 75;
   setting_lut = 0;
   setting_cvd = 0;
-  setting_cvd_strength = 10;
+  setting_cvd_strength = 100;
   setting_cvd_simulate = 0;
   setting_dsu_enabled = 0;
-  g_persisted_core_options.clear();
+  {
+    std::lock_guard<std::mutex> lk(s_persisted_opts_mtx);
+    g_persisted_core_options.clear();
+  }
   setting_osd_timeout = 0;
   setting_name_scroll = 3;
   setting_sms_fm = 0;
@@ -3098,10 +3111,10 @@ void PopulateCoresList() {
     {"Nintendo 64", "Gopher64", "cores/n64_gopher.dll"},
     {"Nintendo 64", "Mupen64+ Next", "cores/n64_mupen.dll"},
     {"PlayStation 2", "PCSX2", "cores/ps2.dll"},
-    {"PlayStation 2", "Play!", "cores/ps2_play.dll"},
     {"PlayStation Port.", "PPSSPP", "cores/psp.dll"},
     {"PlayStation 1", "Beetle PSX", "cores/psx.dll"},
     {"Dreamcast", "Flycast", "cores/dreamcast.dll"},
+    {"Arcade Hikaru", "Odin / Hikaru", "cores/hikaru.dll"},
     {"GameCube", "Dolphin", "cores/gamecube.dll"},
     {"Nintendo 3DS", "Citra", "cores/3ds.dll"},
     {"Nintendo DS", "melonDS", "cores/nds.dll"},
@@ -3118,6 +3131,7 @@ void PopulateCoresList() {
     {"Mega CD", "Genesis Plus", "cores/genesis.dll"},
     {"Master System", "Gearsystem", "cores/sms.dll"},
     {"NeoGeo / CD", "Geolith", "cores/neogeo.dll"},
+    {"NeoGeo CD", "NeoCD", "cores/neocd_alt.dll"},
     {"Neo Geo Pocket", "Beetle NeoPop", "cores/ngp.dll"},
     {"TurboGrafx-16", "Beetle PCE", "cores/pce.dll"},
     {"PC-FX", "Beetle PC-FX", "cores/pcfx.dll"},
@@ -3689,12 +3703,23 @@ static void BrowseGoUp() {
   std::string lower_parent = parent;
   std::transform(lower_parent.begin(), lower_parent.end(), lower_parent.begin(), ::tolower);
 
+  // Exact path check for "ports" root (never substring match like "roms/SNES/Sports"!)
+  auto is_ports_root = [](const std::string& p_low) -> bool {
+    return p_low == "ports" || p_low == "app/ports" || p_low == "app\\ports" ||
+           p_low.ends_with("/ports") || p_low.ends_with("\\ports");
+  };
+  auto is_roms_path = [](const std::string& p_low) -> bool {
+    return p_low == "roms" || p_low.rfind("roms/", 0) == 0 || p_low.rfind("roms\\", 0) == 0 ||
+           p_low.find("/roms/") != std::string::npos || p_low.find("\\roms\\") != std::string::npos ||
+           p_low.ends_with("/roms") || p_low.ends_with("\\roms");
+  };
+
   // If we are at the top of roms/ or ports/ or in any invalid/cache dir, return to Main Menu
-  if (lower_cur == "ports" || lower_cur.find("ports") != std::string::npos ||
+  if (is_ports_root(lower_cur) ||
       parent.empty() || parent == "roms" || parent == "." || parent == "app" ||
       lower_cur == "roms" || lower_cur.find("cache") != std::string::npos ||
-      (lower_cur.find("roms") == std::string::npos && lower_cur.find("ports") == std::string::npos) ||
-      (lower_parent.find("roms") == std::string::npos && lower_parent.find("ports") == std::string::npos)) {
+      (!is_roms_path(lower_cur) && !is_ports_root(lower_cur)) ||
+      (!is_roms_path(lower_parent) && !is_ports_root(lower_parent))) {
     current_state = STATE_MAIN;
     PopulateMainMenu();
     if (CoreIsRunning()) {
@@ -4448,10 +4473,19 @@ void MenuInit() {
   web_hooks.ra_get_game_title = RaGetGameTitle;
   web_hooks.ra_get_achievements = RaGetAchievements;
   web_hooks.is_system_visible = MenuIsSystemVisible;
-  web_hooks.set_system_visible = MenuSetSystemVisible;
-  web_hooks.set_all_systems_visible = MenuSetAllSystemsVisible;
-  web_hooks.hide_empty_systems = MenuHideEmptySystems;
-  web_hooks.hide_category = MenuHideCategory;
+  web_hooks.set_system_visible = [](int id, bool vis) {
+    MenuEnqueueTask([id, vis]() { MenuSetSystemVisible(id, vis); });
+  };
+  web_hooks.set_all_systems_visible = [](bool vis) {
+    MenuEnqueueTask([vis]() { MenuSetAllSystemsVisible(vis); });
+  };
+  web_hooks.hide_empty_systems = []() {
+    MenuEnqueueTask([]() { MenuHideEmptySystems(); });
+  };
+  web_hooks.hide_category = [](const char* cat) {
+    std::string s = cat ? cat : "";
+    MenuEnqueueTask([s]() { MenuHideCategory(s.c_str()); });
+  };
 
   WebAdminRegisterHooks(web_hooks);
   VoiceChatInit();

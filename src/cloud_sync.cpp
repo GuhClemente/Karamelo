@@ -1027,6 +1027,18 @@ static bool CloudHttp(const char* method, const std::string& url,
 	bool ok = false;
 	if (req)
 	{
+		if (parts.nScheme == INTERNET_SCHEME_HTTPS)
+		{
+			DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+			WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
+		}
+		else if (wcscmp(host, L"127.0.0.1") != 0 && wcscmp(host, L"localhost") != 0)
+		{
+			WinHttpCloseHandle(req);
+			WinHttpCloseHandle(conn);
+			WinHttpCloseHandle(session);
+			return false;
+		}
 		std::string all_headers;
 		for (const auto& h : headers) all_headers += h + "\r\n";
 		std::wstring wheaders = CloudWiden(all_headers);
@@ -1108,12 +1120,24 @@ static bool CloudHttp(const char* method, const std::string& url,
 	close(ofd);
 
 	const int max_time = timeout_seconds > 0 ? timeout_seconds : 120;
-	std::string cmd = "curl -sS --proto =https,http --connect-timeout " + std::to_string(std::min(15, max_time)) +
+	const bool is_local_http = (url == "http://127.0.0.1" ||
+	                            url.rfind("http://127.0.0.1:", 0) == 0 ||
+	                            url.rfind("http://127.0.0.1/", 0) == 0);
+	if (url.rfind("https://", 0) != 0 && !is_local_http)
+	{
+		fs::remove(cfg, ec);
+		fs::remove(out_file, ec);
+		return false;
+	}
+	const char* proto_flags = is_local_http
+		? "--proto =https,http --proto-redir =https,http"
+		: "--proto =https --proto-redir =https";
+	std::string cmd = "curl -sS " + std::string(proto_flags) + " --connect-timeout " + std::to_string(std::min(15, max_time)) +
 		" --max-time " + std::to_string(max_time) + " -X " + CloudShellQuote(method ? method : "GET") +
 		" -K " + CloudShellQuote(cfg) + " -o " + CloudShellQuote(out_file) + " -w '%{http_code}' ";
 	if (!body.empty())
 	{
-		int bfd = open(in_file.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+		int bfd = open(in_file.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0600);
 		if (bfd >= 0)
 		{
 			wrote = write(bfd, body.data(), body.size()) == (ssize_t)body.size();
@@ -1123,11 +1147,12 @@ static bool CloudHttp(const char* method, const std::string& url,
 		{
 			fs::remove(cfg, ec);
 			fs::remove(in_file, ec);
+			fs::remove(out_file, ec);
 			return false;
 		}
 		cmd += "--data-binary @" + CloudShellQuote(in_file) + " ";
 	}
-	cmd += CloudShellQuote(url) + " 2>/dev/null";
+	cmd += "-- " + CloudShellQuote(url) + " 2>/dev/null";
 
 	bool ok = false;
 	if (FILE* p = popen(cmd.c_str(), "r"))
@@ -1443,12 +1468,12 @@ static void CloudSyncPerformSyncInternal()
 			}
 			SaveRefreshToken("");
 			SetCloudStatus(CLOUD_DISCONNECTED, Tr("Login expirado - conecte de novo", "Login expired - connect again"));
-			CoreSetToast(Tr("NUVEM: LOGIN EXPIRADO, CONECTE DE NOVO", "CLOUD: LOGIN EXPIRED, CONNECT AGAIN"), 240);
+			CoreQueueToast(Tr("NUVEM: LOGIN EXPIRADO, CONECTE DE NOVO", "CLOUD: LOGIN EXPIRED, CONNECT AGAIN"), 240);
 		}
 		else if (!g_cloud_shutdown.load())
 		{
 			SetCloudStatus(CLOUD_ERROR, std::string(Tr("Falha: ", "Failed: ")) + error);
-			CoreSetToast(Tr("NUVEM: FALHA AO SINCRONIZAR", "CLOUD: SYNC FAILED"), 180);
+			CoreQueueToast(Tr("NUVEM: FALHA AO SINCRONIZAR", "CLOUD: SYNC FAILED"), 180);
 		}
 		return;
 	}
@@ -1461,12 +1486,12 @@ static void CloudSyncPerformSyncInternal()
 	if (rep.conflicts > 0)
 	{
 		SetCloudStatus(CLOUD_CONFLICT, Tr("Conflito: copia salva como .conflito", "Conflict: copy saved as .conflito"));
-		CoreSetToast(Tr("NUVEM: SAVE ALTERADO EM 2 PCS - COPIA .conflito CRIADA", "CLOUD: SAVE CHANGED ON 2 PCS - .conflito COPY MADE"), 300);
+		CoreQueueToast(Tr("NUVEM: SAVE ALTERADO EM 2 PCS - COPIA .conflito CRIADA", "CLOUD: SAVE CHANGED ON 2 PCS - .conflito COPY MADE"), 300);
 		return;
 	}
 	SetCloudStatus(CLOUD_IDLE, Tr("Sincronizado", "Synced"));
 	if (rep.uploaded + rep.downloaded > 0)
-		CoreSetToast(Tr("NUVEM: SAVES SINCRONIZADOS", "CLOUD: SAVES SYNCED"), 120);
+		CoreQueueToast(Tr("NUVEM: SAVES SINCRONIZADOS", "CLOUD: SAVES SYNCED"), 120);
 }
 
 void CloudSyncSetEndpointsForTest(const std::string& token_url, const std::string& api_base,
@@ -1532,8 +1557,13 @@ static CloudLoginResult CloudBrowserLogin(const std::string& client_id, const ch
 	int port = ntohs(addr.sin_port);
 
 	std::string verifier = GenerateRandomHex(32);
-	std::string challenge = CloudSyncBuildPkceChallenge(verifier);
 	std::string state_tok = GenerateRandomHex(16);
+	if (verifier.empty() || state_tok.empty())
+	{
+		close_socket(srv);
+		return CLOUD_LOGIN_NO_CALLBACK;
+	}
+	std::string challenge = CloudSyncBuildPkceChallenge(verifier);
 
 	std::ostringstream auth_url;
 	auth_url << "https://accounts.google.com/o/oauth2/v2/auth"
@@ -1547,13 +1577,38 @@ static CloudLoginResult CloudBrowserLogin(const std::string& client_id, const ch
 
 	OpenBrowserUrl(auth_url.str());
 
-	// Wait up to 3 minutes for OAuth callback on 127.0.0.1. Anything else may knock
-	// first (a browser opens spare connections, and any program can reach this port),
-	// and must neither end the wait nor hang it: only our state counts.
+	// Wait up to 3 minutes (wall-clock steady deadline) for OAuth callback on 127.0.0.1.
+	auto extract_uri_param = [](const std::string& http_req, const std::string& key) -> std::string
+	{
+		size_t eol = http_req.find("\r\n");
+		std::string line = http_req.substr(0, eol);
+		size_t sp1 = line.find(' ');
+		if (sp1 == std::string::npos) return "";
+		size_t sp2 = line.find(' ', sp1 + 1);
+		std::string uri = line.substr(sp1 + 1, sp2 == std::string::npos ? std::string::npos : (sp2 - sp1 - 1));
+		size_t qpos = uri.find('?');
+		if (qpos == std::string::npos) return "";
+		std::string q = uri.substr(qpos + 1);
+		std::string pat = key + "=";
+		size_t pos = 0;
+		while ((pos = q.find(pat, pos)) != std::string::npos)
+		{
+			if (pos == 0 || q[pos - 1] == '&')
+			{
+				pos += pat.size();
+				size_t amp = q.find('&', pos);
+				return CloudUrlDecode(q.substr(pos, amp == std::string::npos ? std::string::npos : (amp - pos)));
+			}
+			pos++;
+		}
+		return "";
+	};
+
 	std::string req;
 	decltype(srv) cli = srv;
 	bool got_callback = false;
-	for (int waited = 0; waited < 180 && !got_callback; )
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+	while (std::chrono::steady_clock::now() < deadline && !got_callback)
 	{
 		if (g_cloud_shutdown.load() || (cancel && cancel->load())) break;
 		fd_set fds;
@@ -1561,10 +1616,7 @@ static CloudLoginResult CloudBrowserLogin(const std::string& client_id, const ch
 		FD_SET(srv, &fds);
 		timeval tv{ 1, 0 };
 		if (select((int)srv + 1, &fds, NULL, NULL, &tv) <= 0)
-		{
-			waited++;
 			continue;
-		}
 		sockaddr_in cli_addr{};
 		socklen_t cli_len = sizeof(cli_addr);
 		cli = accept(srv, (sockaddr*)&cli_addr, &cli_len);
@@ -1580,20 +1632,16 @@ static CloudLoginResult CloudBrowserLogin(const std::string& client_id, const ch
 		char req_buf[2048] = { 0 };
 		int rlen = recv(cli, req_buf, sizeof(req_buf) - 1, 0);
 		req.assign(rlen > 0 ? req_buf : "");
-		if (req.find("state=" + state_tok) != std::string::npos) got_callback = true;
+		if (extract_uri_param(req, "state") == state_tok) got_callback = true;
 		else close_socket(cli);
 	}
 	close_socket(srv);
 	if (!got_callback) return CLOUD_LOGIN_TIMEOUT;
 
-	bool state_ok = true;
-	size_t code_at = req.find("code=");
+	std::string auth_code = extract_uri_param(req, "code");
 	bool exchanged = false;
-	if (state_ok && code_at != std::string::npos)
+	if (!auth_code.empty())
 	{
-		size_t cpos = code_at + 5;
-		size_t cend = req.find_first_of(" &\r\n", cpos);
-		std::string auth_code = CloudUrlDecode(req.substr(cpos, cend - cpos));
 		exchanged = exchange(auth_code, verifier, "http://127.0.0.1:" + std::to_string(port) + "/auth");
 	}
 
@@ -1622,8 +1670,11 @@ static CloudLoginResult CloudBrowserLogin(const std::string& client_id, const ch
 	return exchanged ? CLOUD_LOGIN_OK : CLOUD_LOGIN_REFUSED;
 }
 
+static std::mutex g_worker_lifecycle_mutex;
+
 void CloudSyncGetLocalClient(std::string& out_id, std::string& out_secret)
 {
+	std::lock_guard<std::mutex> lk(g_cloud_mutex);
 	out_id = g_client_id;
 	out_secret = g_client_secret;
 }
@@ -1670,6 +1721,7 @@ bool CloudSyncHttpRequest(const char* method, const std::string& url, const std:
 
 bool CloudSyncStartOAuthFlow()
 {
+	std::lock_guard<std::mutex> wlk(g_worker_lifecycle_mutex);
 	if (g_cloud_state.load() == CLOUD_AUTHENTICATING || g_cloud_state.load() == CLOUD_SYNCING)
 		return false;
 
@@ -1744,6 +1796,7 @@ bool CloudSyncStartOAuthFlow()
 
 void CloudSyncTriggerAsync()
 {
+	std::lock_guard<std::mutex> wlk(g_worker_lifecycle_mutex);
 	if (g_cloud_state.load() == CLOUD_SYNCING || g_cloud_state.load() == CLOUD_AUTHENTICATING)
 		return;
 

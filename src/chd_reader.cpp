@@ -7,8 +7,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <mutex>
+#include <unordered_set>
 
 #include "chd_reader.h"
+
+static std::mutex g_chd_handles_mtx;
+static std::unordered_set<void*> g_chd_handles;
 
 extern "C" {
 #include "libchdr/chd.h"
@@ -306,7 +311,9 @@ static void* ChdOpenTrack(const char* path, uint32_t track)
 			if (h->tracks[i].number == track) { h->active = i; found = true; break; }
 	}
 
-	if (!found)
+	if (!found || !h->header || h->header->hunkbytes == 0 ||
+	    h->header->hunkbytes > 16u * 1024u * 1024u ||
+	    h->header->unitbytes != CD_FRAME_SIZE)
 	{
 		chd_close(chd);
 		free(h);
@@ -322,6 +329,10 @@ static void* ChdOpenTrack(const char* path, uint32_t track)
 		path, h->track_count, h->tracks[h->active].number,
 		h->tracks[h->active].sector_size, h->tracks[h->active].data_offset);
 
+	{
+		std::lock_guard<std::mutex> lk(g_chd_handles_mtx);
+		g_chd_handles.insert(h);
+	}
 	return h;
 }
 
@@ -348,6 +359,8 @@ static size_t ChdReadSector(void* track_handle, uint32_t sector, void* buffer, s
 
 	if (hunk != h->hunk_loaded)
 	{
+		// Invalidate cached hunk before read so partial overwrites on error never serve stale/corrupt data
+		h->hunk_loaded = 0xFFFFFFFFu;
 		if (chd_read(h->chd, hunk, h->hunk_buffer) != CHDERR_NONE) return 0;
 		h->hunk_loaded = hunk;
 	}
@@ -365,6 +378,10 @@ static void ChdCloseTrack(void* track_handle)
 	ChdTrackHandle* h = (ChdTrackHandle*)track_handle;
 	if (!h) return;
 
+	{
+		std::lock_guard<std::mutex> lk(g_chd_handles_mtx);
+		g_chd_handles.erase(h);
+	}
 	if (h->hunk_buffer) free(h->hunk_buffer);
 	if (h->chd) chd_close(h->chd);
 	free(h);
@@ -385,13 +402,13 @@ static void* DispatchOpenTrack(const char* path, uint32_t track)
 	return g_default_cdreader.open_track ? g_default_cdreader.open_track(path, track) : NULL;
 }
 
-// Handles opened by the default reader must go back to it. A CHD handle always
-// starts with its chd_file pointer, which the default reader never produces, so
-// tagging our own handles is the reliable way to tell them apart.
+// Track our own live CHD handles in a mutex-guarded set instead of dereferencing
+// foreign opaque rcheevos handles (avoids strict-aliasing UB / OOB reads).
 static bool IsOurHandle(void* handle)
 {
-	ChdTrackHandle* h = (ChdTrackHandle*)handle;
-	return h && h->magic == CHD_HANDLE_MAGIC;
+	if (!handle) return false;
+	std::lock_guard<std::mutex> lk(g_chd_handles_mtx);
+	return g_chd_handles.find(handle) != g_chd_handles.end();
 }
 
 static size_t DispatchReadSector(void* handle, uint32_t sector, void* buffer, size_t requested)

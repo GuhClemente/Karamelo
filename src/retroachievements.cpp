@@ -221,6 +221,11 @@ static void HttpPerform(HttpJob* job)
 
 		if (request)
 		{
+			if (uc.nScheme == INTERNET_SCHEME_HTTPS)
+			{
+				DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+				WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
+			}
 			std::wstring headers;
 			if (!job->post_data.empty())
 			{
@@ -285,7 +290,8 @@ static void HttpPerform(HttpJob* job)
 	posix_spawn_file_actions_addclose(&actions, out_pipe[0]);
 	posix_spawn_file_actions_addclose(&actions, out_pipe[1]);
 
-	std::vector<std::string> args = { "curl", "-s", "--connect-timeout", "15", "--max-time", "30", "-w", "\n%{http_code}" };
+	std::vector<std::string> args = { "curl", "-s", "--proto", "=https", "--proto-redir", "=https",
+	                                  "--connect-timeout", "15", "--max-time", "30", "-w", "\n%{http_code}" };
 	if (!g_user_agent_str.empty())
 	{
 		args.push_back("-A");
@@ -303,6 +309,7 @@ static void HttpPerform(HttpJob* job)
 			args.push_back("Content-Type: " + job->content_type);
 		}
 	}
+	args.push_back("--");
 	args.push_back(job->url);
 
 	std::vector<char*> argv;
@@ -374,7 +381,7 @@ static void HttpThreadProc()
 			g_http_cv.wait_for(lock, std::chrono::milliseconds(200));
 		}
 
-		for (;;)
+		while (g_http_running.load())
 		{
 			HttpJob* job = NULL;
 
@@ -586,23 +593,23 @@ static void RC_CCONV RaEventHandler(const rc_client_event_t* event, rc_client_t*
 		char msg[160];
 		snprintf(msg, sizeof(msg), Tr("CONQUISTA: %s", "ACHIEVEMENT: %s"),
 			event->achievement && event->achievement->title ? event->achievement->title : "?");
-		CoreSetToast(msg, 300);
+		CoreQueueToast(msg, 300);
 		RaRefreshCounts();
 		break;
 	}
 	case RC_CLIENT_EVENT_GAME_COMPLETED:
-		CoreSetToast(Tr("JOGO 100% COMPLETO!", "GAME 100% COMPLETE!"), 420);
+		CoreQueueToast(Tr("JOGO 100% COMPLETO!", "GAME 100% COMPLETE!"), 420);
 		break;
 
 	case RC_CLIENT_EVENT_SUBSET_COMPLETED:
-		CoreSetToast(Tr("CONJUNTO COMPLETO!", "SET COMPLETE!"), 360);
+		CoreQueueToast(Tr("CONJUNTO COMPLETO!", "SET COMPLETE!"), 360);
 		break;
 
 	case RC_CLIENT_EVENT_RESET:
 		// Not cosmetic: rcheevos requires the machine to be reset when hardcore
 		// is turned on mid-session, otherwise the run is not valid. Ignoring
 		// this left the client and the emulator disagreeing about the state.
-		CoreSetToast(Tr("RA: RESET EXIGIDO (HARDCORE)", "RA: RESET REQUIRED (HARDCORE)"), 240);
+		CoreQueueToast(Tr("RA: RESET EXIGIDO (HARDCORE)", "RA: RESET REQUIRED (HARDCORE)"), 240);
 		CoreReset();
 		break;
 
@@ -612,13 +619,13 @@ static void RC_CCONV RaEventHandler(const rc_client_event_t* event, rc_client_t*
 		// registered when it was not.
 		g_server_pending = true;
 		SetStatus(Tr("RA: sem conexao - desbloqueios pendentes", "RA: offline - unlocks pending"));
-		CoreSetToast(Tr("RA: SEM CONEXAO (PENDENTES)", "RA: OFFLINE (PENDING)"), 300);
+		CoreQueueToast(Tr("RA: SEM CONEXAO (PENDENTES)", "RA: OFFLINE (PENDING)"), 300);
 		break;
 
 	case RC_CLIENT_EVENT_RECONNECTED:
 		g_server_pending = false;
 		SetStatus(Tr("RA: reconectado, pendencias enviadas", "RA: reconnected, pending unlocks sent"));
-		CoreSetToast(Tr("RA: RECONECTADO", "RA: RECONNECTED"), 180);
+		CoreQueueToast(Tr("RA: RECONECTADO", "RA: RECONNECTED"), 180);
 		break;
 
 	case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW:
@@ -637,12 +644,12 @@ static void RC_CCONV RaEventHandler(const rc_client_event_t* event, rc_client_t*
 			snprintf(msg, sizeof(msg), "%s  %s",
 				event->achievement->title ? event->achievement->title : "?",
 				event->achievement->measured_progress);
-			CoreSetToast(msg, 120);
+			CoreQueueToast(msg, 120);
 		}
 		break;
 
 	case RC_CLIENT_EVENT_SERVER_ERROR:
-		CoreSetToast(Tr("RETROACHIEVEMENTS: ERRO NO SERVIDOR", "RETROACHIEVEMENTS: SERVER ERROR"), 240);
+		CoreQueueToast(Tr("RETROACHIEVEMENTS: ERRO NO SERVIDOR", "RETROACHIEVEMENTS: SERVER ERROR"), 240);
 		if (event->server_error && event->server_error->error_message)
 		{
 			char buf[192];
@@ -680,7 +687,7 @@ static void RC_CCONV RaLoginCallback(int result, const char* error_message,
 		snprintf(buf, sizeof(buf), Tr("RA: falha no login (%s)", "RA: login failed (%s)"),
 			error_message ? error_message : "erro desconhecido");
 		SetStatus(buf);
-		CoreSetToast(Tr("RETROACHIEVEMENTS: LOGIN FALHOU", "RETROACHIEVEMENTS: LOGIN FAILED"), 300);
+		CoreQueueToast(Tr("RETROACHIEVEMENTS: LOGIN FALHOU", "RETROACHIEVEMENTS: LOGIN FAILED"), 300);
 		return;
 	}
 
@@ -710,7 +717,7 @@ static void RC_CCONV RaLoginCallback(int result, const char* error_message,
 		SetStatus(Tr("RA: conectado", "RA: connected"));
 	}
 
-	CoreSetToast(Tr("RETROACHIEVEMENTS CONECTADO", "RETROACHIEVEMENTS CONNECTED"), 240);
+	CoreQueueToast(Tr("RETROACHIEVEMENTS CONECTADO", "RETROACHIEVEMENTS CONNECTED"), 240);
 }
 
 static void RC_CCONV RaLoadGameCallback(int result, const char* error_message,
@@ -728,7 +735,7 @@ static void RC_CCONV RaLoadGameCallback(int result, const char* error_message,
 			// Normal for translations, hacks and repacks: identification is by
 			// hash of the original content.
 			SetStatus(Tr("RA: jogo fora do banco de dados", "RA: game not in the database"));
-			CoreSetToast(Tr("SEM CONQUISTAS: JOGO NAO RECONHECIDO", "NO ACHIEVEMENTS: GAME NOT RECOGNIZED"), 240);
+			CoreQueueToast(Tr("SEM CONQUISTAS: JOGO NAO RECONHECIDO", "NO ACHIEVEMENTS: GAME NOT RECOGNIZED"), 240);
 		}
 		else
 		{
@@ -740,7 +747,7 @@ static void RC_CCONV RaLoadGameCallback(int result, const char* error_message,
 			char toast[192];
 			snprintf(toast, sizeof(toast), "RA: %s",
 				error_message ? error_message : Tr("FALHA AO CONSULTAR O JOGO", "GAME LOOKUP FAILED"));
-			CoreSetToast(toast, 300);
+			CoreQueueToast(toast, 300);
 		}
 		return;
 	}
@@ -772,7 +779,7 @@ static void RC_CCONV RaLoadGameCallback(int result, const char* error_message,
 		if (!g_memory_ready)
 		{
 			SetStatus(Tr("RA: core nao expoe memoria - sem conquistas", "RA: core exposes no memory - no achievements"));
-			CoreSetToast(Tr("RA: ESTE CORE NAO SUPORTA CONQUISTAS", "RA: THIS CORE DOES NOT SUPPORT ACHIEVEMENTS"), 300);
+			CoreQueueToast(Tr("RA: ESTE CORE NAO SUPORTA CONQUISTAS", "RA: THIS CORE DOES NOT SUPPORT ACHIEVEMENTS"), 300);
 			return;
 		}
 	}
@@ -783,7 +790,7 @@ static void RC_CCONV RaLoadGameCallback(int result, const char* error_message,
 			game->title ? game->title : Tr("JOGO", "GAME"));
 	}
 
-	CoreSetToast(toast, 240);
+	CoreQueueToast(toast, 240);
 }
 
 // -------------------------------------------------------------
@@ -974,16 +981,12 @@ void RaOnGameLoad(const char* rom_path, const char* core_name)
 	g_ach_unlocked = 0;
 	SetStatus(Tr("RA: identificando o jogo...", "RA: identifying the game..."));
 
-	// Map memory now, from the core we are running. rc_client checks every
-	// achievement's addresses during the load, long before it calls us back,
-	// and anything it cannot read at that moment gets permanently disabled.
-	g_guessed_console = ConsoleIdFromCoreName(core_name);
-	g_memory_ready = InitMemoryForConsole(g_guessed_console, "pre-load");
-
-	// console_id 0 lets rcheevos try every hashing rule it knows, which is what
-	// we want since one core can serve several systems.
+	// Map memory and identify game under g_client_lock so g_memory_regions cannot
+	// race with RaUpdate() -> RaLoadGameCallback() or RaDoFrame().
 	{
 		std::lock_guard<std::recursive_mutex> lock(g_client_lock);
+		g_guessed_console = ConsoleIdFromCoreName(core_name);
+		g_memory_ready = InitMemoryForConsole(g_guessed_console, "pre-load");
 		rc_client_begin_identify_and_load_game(g_client, RC_CONSOLE_UNKNOWN,
 			rom_path, NULL, 0, RaLoadGameCallback, NULL);
 	}
@@ -996,9 +999,9 @@ void RaOnGameUnload()
 	{
 		std::lock_guard<std::recursive_mutex> lock(g_client_lock);
 		rc_client_unload_game(g_client);
+		rc_libretro_memory_destroy(&g_memory_regions);
+		g_memory_ready = false;
 	}
-	rc_libretro_memory_destroy(&g_memory_regions);
-	g_memory_ready = false;
 	g_ach_total = 0;
 	g_ach_unlocked = 0;
 }
@@ -1052,15 +1055,17 @@ int RaGetAchievements(RaAchievementInfo* out, int max_out)
 int         RaGetActiveChallenges() { return g_challenge_active; }
 const char* RaGetStatus()
 {
+	thread_local char s_status_tl[256];
 	std::lock_guard<std::mutex> lock(g_status_lock);
-	strncpy_s(g_status_readback, sizeof(g_status_readback), g_status, _TRUNCATE);
-	return g_status_readback;
+	strncpy_s(s_status_tl, sizeof(s_status_tl), g_status, _TRUNCATE);
+	return s_status_tl;
 }
 const char* RaGetUserName()
 {
+	thread_local char s_user_tl[128];
 	std::lock_guard<std::mutex> lock(g_username_lock);
-	strncpy_s(g_username_readback, sizeof(g_username_readback), g_username_mirror, _TRUNCATE);
-	return g_username_readback;
+	strncpy_s(s_user_tl, sizeof(s_user_tl), g_username_mirror, _TRUNCATE);
+	return s_user_tl;
 }
 int         RaGetAchievementCount() { return g_ach_total; }
 int         RaGetAchievementsUnlocked() { return g_ach_unlocked; }

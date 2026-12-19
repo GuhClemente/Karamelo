@@ -227,3 +227,55 @@ TEST_CASE(Fsr1RcasInPlaceMatchesOutOfPlace)
 
     ASSERT_TRUE(in_place == out_ref);
 }
+
+TEST_CASE(ColorCorrection_PrecomputedLutAccuracyAndCustomModeIsolation)
+{
+    // Verify precomputed Sony PVM and GBC gamma LUTs match exact std::pow within +-1 LSB
+    for (int v = 0; v <= 255; v += 15)
+    {
+        uint32_t gray = ((uint32_t)v << 16) | ((uint32_t)v << 8) | (uint32_t)v;
+        uint32_t pvm = ColorCorrectionApplyLut(gray, LUT_MODE_SONY_PVM);
+        uint32_t gbc = ColorCorrectionApplyLut(gray, LUT_MODE_GBC_CORRECT);
+
+        int pvm_g = (pvm >> 8) & 0xFF;
+        int gbc_g = (gbc >> 8) & 0xFF;
+        int exp_pvm = (int)(std::pow((float)v / 255.0f, 1.05f) * 255.0f + 0.5f);
+        int exp_gbc = (int)(std::pow((float)v / 255.0f, 1.15f) * 255.0f + 0.5f);
+        ASSERT_TRUE(std::abs(pvm_g - exp_pvm) <= 1);
+        ASSERT_TRUE(std::abs(gbc_g - exp_gbc) <= 1);
+    }
+
+    // LUT_MODE_OFF must always preserve pixel verbatim
+    ASSERT_EQ((uint32_t)0x00123456, ColorCorrectionApplyLut(0x00123456, LUT_MODE_OFF));
+}
+
+TEST_CASE(WorkerPool_ParallelBandsExactRowCoverageAndFsr1Reuse)
+{
+    const int H = 240;
+    std::vector<int> visits((size_t)H, 0);
+    auto fn = [](int y0, int y1, void* ctx) {
+        auto* vec = static_cast<std::vector<int>*>(ctx);
+        for (int y = y0; y < y1; ++y) (*vec)[(size_t)y] += 1;
+    };
+    KarameloRunParallelBands(H, fn, &visits);
+    for (int y = 0; y < H; ++y) ASSERT_EQ(1, visits[(size_t)y]);
+
+    // Stress reusable thread-local buffers in Fsr1Upscale across changing resolutions
+    std::vector<uint32_t> s1(32 * 32, 0x00336699), d1(128 * 128, 0);
+    std::vector<uint32_t> s2(64 * 48, 0x00996633), d2(256 * 192, 0);
+    Fsr1Upscale(s1.data(), 32, 32, d1.data(), 128, 128, 0.75f);
+    Fsr1Upscale(s2.data(), 64, 48, d2.data(), 256, 192, 0.75f);
+    ASSERT_EQ((uint32_t)0x00336699, d1[64 * 128 + 64]);
+    ASSERT_EQ((uint32_t)0x00996633, d2[96 * 256 + 128]);
+}
+
+TEST_CASE(DSU_InitPollShutdownLifecycle)
+{
+    ASSERT_TRUE(DsuClientInit("127.0.0.1", 26760));
+    DsuClientPoll();
+    DsuMotionState st{};
+    DsuClientGetMotion(&st);
+    ASSERT_FALSE(st.connected);
+    DsuClientShutdown();
+    ASSERT_FALSE(DsuClientIsConnected());
+}

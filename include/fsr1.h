@@ -47,4 +47,8 @@ void FidelityFxCasWithPitch(const uint32_t* src, int src_pitch,
 
 #ifdef __cplusplus
 }
+
+// Persistent low-overhead band worker pool shared by CoreRender and FSR1/CAS
+// (eliminates 14-28 OS thread spawns per frame at 60 FPS).
+void KarameloRunParallelBands(int total_rows, void (*fn)(int y_from, int y_to, void* ctx), void* ctx);
 #endif

@@ -1,5 +1,5 @@
 {
-  "catalog_version": 22,
+  "catalog_version": 24,
   "ports": [
     {
       "id": "DrMario64",
@@ -2538,6 +2538,61 @@
         "ConkerBFDReloaded-v1.4.7-Windows.zip": "7f9a22a3994e34889c76c07ff927824046573856c4f945d0c4dd8e5bfe14b2e2"
       },
       "notes": "Conker's Bad Fur Day (N64 USA) native PC port (MIT) with widescreen, high frame rates, mouse/gyro aiming and accepted ROM hacks. The game asks for the player's US ROM (SHA-1 4cbadd3c...) on first start and remembers it. Added 29/11/2026 against v1.4.7: Windows zip and Linux tar.gz."
+    },
+    {
+      "id": "ParasiteEve",
+      "display_name": "Parasite Eve",
+      "origin": "ps1",
+      "repo": "khasinski/parasite-eve-pc",
+      "exe_hint": "parasite-eve-pc.exe",
+      "needs_rom": true,
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "launch_args": [
+        "--game",
+        "{iso}"
+      ],
+      "iso_keywords": [
+        "parasite",
+        "eve"
+      ],
+      "iso_dirs": [
+        "PSX",
+        "PlayStation",
+        "PS1",
+        "SonyPlayStation"
+      ],
+      "iso_exts": [
+        ".chd",
+        ".cue"
+      ],
+      "iso_disc_label": "Parasite Eve (USA ou Japao) - .chd ou .cue/.bin",
+      "release_tag": "0.17.3",
+      "asset_sha256": {
+        "Parasite-Eve-0.17.3-linux-arm64.tar.gz": "d60513720044664e4c7ac561746ec66b4b707a686aa7696ab132f6c1e09f6228",
+        "Parasite-Eve-0.17.3-linux-x86_64.tar.gz": "746395973b95bfc16b84f14388f67309b7beca7a2b6571bed569639e97506901",
+        "Parasite-Eve-0.17.3-macos-arm64.zip": "e4cdde8da7b9e14c97933dd610944f99c02a184de00c6f507007bbe121c7fb75",
+        "Parasite-Eve-0.17.3-windows-x86_64-experimental.zip": "d68ce03a59e41ee3228cec7e3aa4e5a775b87e3fd8ca7f55a66d030c7547729a"
+      },
+      "notes": "Parasite Eve (PS1 USA SLUS-00662/00668 or Japan SLPS-01230/01231) native PC port by khasinski, built on the matching decompilation and PsyZ. No open-source license chosen yet (LICENSE.md); binaries are published on GitHub Releases. Launch follows the project's own recomplauncher.json: --game <disc .cue or .chd>; either disc works, the game asks for the other by name and Disc 2 can be added under Escape > Discs. The release also carries Save Editor and Translator archives: LooksLikeCompanionTool skips them and only the four game archives are pinned, so an older app refuses them too. No disc hash check: a fan-translated USA disc boots and shows its own text (the PT-BR translation by tvtoon/lion, PO.B.R.E., played through on Windows 19/12/2026). On first start the game ignores --game and its own setup asks for the discs. Added 18/12/2026 against 0.17.3-beta: Windows (marked experimental upstream), Linux x86_64/arm64 and macOS arm64."
+    },
+    {
+      "id": "ParasiteEve2HD",
+      "display_name": "Parasite Eve II HD Remaster",
+      "origin": "ps1",
+      "repo": "faligame/Parasite-Eve-2-HD-Remaster",
+      "exe_hint": "PE2Launcher.exe",
+      "needs_rom": true,
+      "has_linux_build": true,
+      "has_macos_build": true,
+      "release_tag": "v0.1.0",
+      "asset_sha256": {
+        "ParasiteEve2HD-0.1.0-linux-x86_64.tar.gz": "40956f94d3e0b86f004061b0b39785a13854727d0c02cffae35db55adc4cdbe3",
+        "ParasiteEve2HD-0.1.0-macos-universal.zip": "45a60add148e378360a379a4f37a3d72099ab2f8e7e2d098f03c1dcc4db640a3",
+        "ParasiteEve2HD-0.1.0-win64.zip": "30de6fa46efeea853f6ac5bc27a48a03089e8fe8339e276de73b03dddd43ec62"
+      },
+      "detached_process": "pe2.exe",
+      "notes": "Parasite Eve II (PS1 USA SLUS-01042/01055, optional Japan SLPS-02480/02481) static recompilation (psxrecomp) with HD backgrounds, PGXP and widescreen, by faligame. Binaries only: the repository holds no source code and names no license. The archive carries only the program: PE2Launcher is a setup wizard that checks the player's two USA discs (.cue/.bin, .chd or 2352-byte .iso) against Redump SHA-1, copies them into the game folder, installs the optional encrypted HD pack and then starts pe2. So Karamelo launches PE2Launcher and passes no disc; detached_process keeps Karamelo away until pe2.exe closes (Windows only; the Japanese engine runs as engine/pe2_jp and is not tracked). The Linux AppImage is left unpinned: it is read-only and the launcher installs the discs next to itself, so only the tar.gz is offered. Added 18/12/2026 against v0.1.0: Windows x64, Linux x86_64 and macOS universal."
     }
   ]
 }

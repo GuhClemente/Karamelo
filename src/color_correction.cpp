@@ -246,8 +246,22 @@ static inline void SampleCustomLut(float r, float g, float b, float* out_r, floa
     }
 }
 
+static uint8_t s_pvm_gamma_lut[1025];
+static uint8_t s_gbc_gamma_lut[1025];
+static bool    s_gamma_luts_init = false;
+
+static void EnsureGammaLuts() {
+    if (s_gamma_luts_init) return;
+    for (int i = 0; i <= 1024; ++i) {
+        float x = (float)i / 1024.0f;
+        s_pvm_gamma_lut[i] = (uint8_t)std::clamp(std::pow(x, 1.05f) * 255.0f + 0.5f, 0.0f, 255.0f);
+        s_gbc_gamma_lut[i] = (uint8_t)std::clamp(std::pow(x, 1.15f) * 255.0f + 0.5f, 0.0f, 255.0f);
+    }
+    s_gamma_luts_init = true;
+}
+
 uint32_t ColorCorrectionApplyLut(uint32_t xrgb, int lut_mode) {
-    if (lut_mode == LUT_MODE_OFF && !s_custom_lut.loaded) return xrgb;
+    if (lut_mode == LUT_MODE_OFF) return xrgb;
 
     uint32_t r = (xrgb >> 16) & 0xFF;
     uint32_t g = (xrgb >> 8) & 0xFF;
@@ -255,32 +269,23 @@ uint32_t ColorCorrectionApplyLut(uint32_t xrgb, int lut_mode) {
 
     switch (lut_mode) {
     case LUT_MODE_SONY_PVM: {
+        EnsureGammaLuts();
         // Fósforo SMPTE-C: saturação ligeiramente mais rica em vermelhos e tons de pele quentes
-        // Matriz de calibração sRGB -> SMPTE-C
         float rf = r / 255.0f;
         float gf = g / 255.0f;
         float bf = b / 255.0f;
-        float r_pvm = std::clamp(1.04f * rf - 0.03f * gf - 0.01f * bf, 0.0f, 1.0f);
-        float g_pvm = std::clamp(-0.02f * rf + 1.03f * gf - 0.01f * bf, 0.0f, 1.0f);
-        float b_pvm = std::clamp(-0.01f * rf - 0.02f * gf + 1.03f * bf, 0.0f, 1.0f);
-        // Leve aumento de densidade de preto (contraste CRT profissional)
-        r_pvm = std::pow(r_pvm, 1.05f);
-        g_pvm = std::pow(g_pvm, 1.05f);
-        b_pvm = std::pow(b_pvm, 1.05f);
-        return ((uint32_t)(r_pvm * 255.0f + 0.5f) << 16) |
-               ((uint32_t)(g_pvm * 255.0f + 0.5f) << 8) |
-               (uint32_t)(b_pvm * 255.0f + 0.5f);
+        int ri = (int)(std::clamp(1.04f * rf - 0.03f * gf - 0.01f * bf, 0.0f, 1.0f) * 1024.0f + 0.5f);
+        int gi = (int)(std::clamp(-0.02f * rf + 1.03f * gf - 0.01f * bf, 0.0f, 1.0f) * 1024.0f + 0.5f);
+        int bi = (int)(std::clamp(-0.01f * rf - 0.02f * gf + 1.03f * bf, 0.0f, 1.0f) * 1024.0f + 0.5f);
+        return ((uint32_t)s_pvm_gamma_lut[ri] << 16) |
+               ((uint32_t)s_pvm_gamma_lut[gi] << 8) |
+               (uint32_t)s_pvm_gamma_lut[bi];
     }
 
     case LUT_MODE_GAMEBOY_DMG: {
         // LCD verde de matriz passiva clássica de 1989
         // Luminância ITU-R BT.601
         float lum = (0.299f * r + 0.587f * g + 0.114f * b) / 255.0f;
-        // Paleta de 4 tons autêntica:
-        // 0: #9bbc0f (155, 188, 15)  - Fundo claro
-        // 1: #8bac0f (139, 172, 15)  - Cinza claro
-        // 2: #306230 (48, 98, 48)    - Cinza escuro
-        // 3: #0f380f (15, 56, 15)    - Preto LCD
         static const float pal_r[4] = { 15.0f/255.0f,  48.0f/255.0f, 139.0f/255.0f, 155.0f/255.0f };
         static const float pal_g[4] = { 56.0f/255.0f,  98.0f/255.0f, 172.0f/255.0f, 188.0f/255.0f };
         static const float pal_b[4] = { 15.0f/255.0f,  48.0f/255.0f,  15.0f/255.0f,  15.0f/255.0f };
@@ -300,33 +305,29 @@ uint32_t ColorCorrectionApplyLut(uint32_t xrgb, int lut_mode) {
     }
 
     case LUT_MODE_GBC_CORRECT: {
+        EnsureGammaLuts();
         // Curva de compensação de cores para telas escuras de Game Boy Color / GBA
-        // Reduz a hipersaturação que foi criada para compensar telas sem iluminação
         float rf = r / 255.0f;
         float gf = g / 255.0f;
         float bf = b / 255.0f;
-        float rc = std::clamp(0.82f * rf + 0.14f * gf + 0.04f * bf, 0.0f, 1.0f);
-        float gc = std::clamp(0.08f * rf + 0.80f * gf + 0.12f * bf, 0.0f, 1.0f);
-        float bc = std::clamp(0.05f * rf + 0.15f * gf + 0.80f * bf, 0.0f, 1.0f);
-        rc = std::pow(rc, 1.15f);
-        gc = std::pow(gc, 1.15f);
-        bc = std::pow(bc, 1.15f);
-        return ((uint32_t)(rc * 255.0f + 0.5f) << 16) |
-               ((uint32_t)(gc * 255.0f + 0.5f) << 8) |
-               (uint32_t)(bc * 255.0f + 0.5f);
+        int ri = (int)(std::clamp(0.82f * rf + 0.14f * gf + 0.04f * bf, 0.0f, 1.0f) * 1024.0f + 0.5f);
+        int gi = (int)(std::clamp(0.08f * rf + 0.80f * gf + 0.12f * bf, 0.0f, 1.0f) * 1024.0f + 0.5f);
+        int bi = (int)(std::clamp(0.05f * rf + 0.15f * gf + 0.80f * bf, 0.0f, 1.0f) * 1024.0f + 0.5f);
+        return ((uint32_t)s_gbc_gamma_lut[ri] << 16) |
+               ((uint32_t)s_gbc_gamma_lut[gi] << 8) |
+               (uint32_t)s_gbc_gamma_lut[bi];
     }
 
     case LUT_MODE_NOIR: {
         // Monocromático de alto contraste com curva suave de filme
         float lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255.0f;
-        // Curva S de contraste
         float c = (lum < 0.5f) ? (2.0f * lum * lum) : (1.0f - 2.0f * (1.0f - lum) * (1.0f - lum));
         c = std::clamp(c, 0.0f, 1.0f);
         uint32_t gray = (uint32_t)(c * 255.0f + 0.5f);
         return (gray << 16) | (gray << 8) | gray;
     }
 
-    default:
+    case LUT_MODE_CUSTOM:
         if (s_custom_lut.loaded) {
             float out_r = 0, out_g = 0, out_b = 0;
             SampleCustomLut(r / 255.0f, g / 255.0f, b / 255.0f, &out_r, &out_g, &out_b);
@@ -336,6 +337,9 @@ uint32_t ColorCorrectionApplyLut(uint32_t xrgb, int lut_mode) {
             return (ur << 16) | (ug << 8) | ub;
         }
         break;
+
+    default:
+        break;
     }
 
     return xrgb;
@@ -344,7 +348,7 @@ uint32_t ColorCorrectionApplyLut(uint32_t xrgb, int lut_mode) {
 void ColorCorrectionProcessRow(const uint32_t* src, uint32_t* dst, int count,
                                const float* cvd_matrix, int lut_mode) {
     bool has_cvd = (cvd_matrix != nullptr);
-    bool has_lut = (lut_mode != LUT_MODE_OFF || s_custom_lut.loaded);
+    bool has_lut = (lut_mode != LUT_MODE_OFF);
 
     if (!has_cvd && !has_lut) {
         if (src != dst) std::memcpy(dst, src, (size_t)count * sizeof(uint32_t));

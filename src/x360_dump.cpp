@@ -195,9 +195,18 @@ bool FindBase(Source& src, uint64_t& base) {
 // never trips on a real dump.
 bool SafeName(const std::string& n) {
     if (n.empty() || n == "." || n == "..") return false;
+    if (n.back() == ' ' || n.back() == '.') return false;
     for (unsigned char c : n)
-        if (c < 0x20 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' ||
+        if (c < 0x20 || c >= 0x80 || c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' ||
             c == '"' || c == '<' || c == '>' || c == '|') return false;
+    // Reject Windows reserved DOS device names (CON, NUL, AUX, PRN, COM1..9, LPT1..9)
+    std::string stem = n;
+    size_t dot = stem.find('.');
+    if (dot != std::string::npos) stem.resize(dot);
+    for (char& ch : stem) ch = (char)std::toupper((unsigned char)ch);
+    if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL") return false;
+    if (stem.size() == 4 && (stem.rfind("COM", 0) == 0 || stem.rfind("LPT", 0) == 0) &&
+        stem[3] >= '1' && stem[3] <= '9') return false;
     return true;
 }
 
@@ -589,6 +598,10 @@ struct Run { uint32_t data, zero; };
 std::vector<Run> GranuleRuns(const std::vector<uint8_t>& image) {
     std::vector<Run> runs;
     const size_t ng = image.size() / kGranule;
+    if (ng == 0) {
+        runs.push_back({ uint32_t(image.size()), 0 });
+        return runs;
+    }
     auto zero_granule = [&](size_t g) {
         const uint8_t* p = image.data() + g * kGranule;
         for (size_t k = 0; k < kGranule; ++k) if (p[k]) return false;
@@ -600,10 +613,9 @@ std::vector<Run> GranuleRuns(const std::vector<uint8_t>& image) {
         while (g < ng && zero_granule(g)) { ++z; ++g; }
         if (d || z) runs.push_back({ uint32_t(d * kGranule), uint32_t(z * kGranule) });
     }
-    if (runs.empty()) runs.push_back({ uint32_t(image.size()), 0 });
     size_t tail = image.size() - ng * kGranule;
     if (tail) {
-        if (runs.back().zero == 0) runs.back().data += uint32_t(tail);
+        if (!runs.empty() && runs.back().zero == 0) runs.back().data += uint32_t(tail);
         else runs.push_back({ uint32_t(tail), 0 });
     }
     return runs;

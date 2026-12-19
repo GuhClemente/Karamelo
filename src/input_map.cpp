@@ -141,6 +141,10 @@ extern "C" SHORT GetAsyncKeyState(int vk)
 #include "input_map.h"
 #include "libretro.h"
 #include "gamepad_sdl.h"
+#include <shared_mutex>
+#include <mutex>
+
+static std::shared_mutex s_bind_mtx;
 
 namespace fs = std::filesystem;
 
@@ -264,12 +268,14 @@ int InputBindAnalogSign(int bind)
 int InputBindGetKey(int bind)
 {
 	if (bind < 0 || bind >= BIND_COUNT) return 0;
+	std::shared_lock<std::shared_mutex> lk(s_bind_mtx);
 	return s_keys[bind];
 }
 
 int InputBindGetPad(int bind)
 {
 	if (bind < 0 || bind >= BIND_COUNT) return 0;
+	std::shared_lock<std::shared_mutex> lk(s_bind_mtx);
 	return s_pads[bind];
 }
 
@@ -314,6 +320,7 @@ bool InputBindSetKey(int bind, int vk)
 	// direction is not ambiguous - they drive different things - and the
 	// default bindings rely on it: the arrows work the d-pad AND the left
 	// stick, so a keyboard can move in games that only walk on the stick.
+	std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
 	const bool analog = InputBindIsAnalog(bind);
 	for (int i = 0; i < BIND_COUNT; i++)
 		if (i != bind && s_keys[i] == vk && InputBindIsAnalog(i) == analog)
@@ -326,6 +333,7 @@ bool InputBindSetKey(int bind, int vk)
 void InputBindLoadKey(int bind, int vk)
 {
 	if (bind < 0 || bind >= BIND_COUNT) return;
+	std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
 	if (vk == 0) { s_keys[bind] = 0; return; }
 	if (vk > 0 && vk <= 255 && !KeyIsReserved(vk)) s_keys[bind] = vk;
 }
@@ -335,6 +343,7 @@ bool InputBindSetPad(int bind, int pad_code)
 	if (bind < 0 || bind >= BIND_COUNT) return false;
 	if (pad_code <= 0) return false;
 
+	std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
 	// Transfer if duplicate, within the same group only - see InputBindSetKey.
 	const bool analog = InputBindIsAnalog(bind);
 	for (int i = 0; i < BIND_COUNT; i++)
@@ -348,6 +357,7 @@ bool InputBindSetPad(int bind, int pad_code)
 void InputBindLoadPad(int bind, int pad_code)
 {
 	if (bind < 0 || bind >= BIND_COUNT) return;
+	std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
 	if (pad_code >= 0) s_pads[bind] = pad_code;
 }
 
@@ -663,6 +673,7 @@ static std::string s_profile_name;
 
 void InputBindRestoreGlobal()
 {
+	std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
 	if (!s_profile_active) return;
 	memcpy(s_keys, s_global_keys, sizeof(s_keys));
 	memcpy(s_pads, s_global_pads, sizeof(s_pads));
@@ -672,18 +683,24 @@ void InputBindRestoreGlobal()
 
 const char* InputBindActiveProfile()
 {
-	return s_profile_active ? s_profile_name.c_str() : NULL;
+	thread_local std::string s_prof_copy;
+	std::shared_lock<std::shared_mutex> lk(s_bind_mtx);
+	if (!s_profile_active) return NULL;
+	s_prof_copy = s_profile_name;
+	return s_prof_copy.c_str();
 }
 
 int InputBindGetGlobalKey(int bind)
 {
 	if (bind < 0 || bind >= BIND_COUNT) return 0;
+	std::shared_lock<std::shared_mutex> lk(s_bind_mtx);
 	return s_profile_active ? s_global_keys[bind] : s_keys[bind];
 }
 
 int InputBindGetGlobalPad(int bind)
 {
 	if (bind < 0 || bind >= BIND_COUNT) return 0;
+	std::shared_lock<std::shared_mutex> lk(s_bind_mtx);
 	return s_profile_active ? s_global_pads[bind] : s_pads[bind];
 }
 
@@ -747,10 +764,13 @@ bool InputBindLoadSystemProfile(const char* system_name)
 	}
 	fclose(f);
 
-	memcpy(s_keys, keys, sizeof(s_keys));
-	memcpy(s_pads, pads, sizeof(s_pads));
-	s_profile_active = true;
-	s_profile_name = system_name;
+	{
+		std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
+		memcpy(s_keys, keys, sizeof(s_keys));
+		memcpy(s_pads, pads, sizeof(s_pads));
+		s_profile_active = true;
+		s_profile_name = system_name;
+	}
 	return true;
 }
 
@@ -1024,17 +1044,20 @@ bool InputBindApplySixButtonLayout(const char* system_name, const char* const la
 		return false;
 	}
 
-	if (!s_profile_active)
 	{
-		memcpy(s_global_keys, s_keys, sizeof(s_keys));
-		memcpy(s_global_pads, s_pads, sizeof(s_pads));
+		std::unique_lock<std::shared_mutex> lk(s_bind_mtx);
+		if (!s_profile_active)
+		{
+			memcpy(s_global_keys, s_keys, sizeof(s_keys));
+			memcpy(s_global_pads, s_pads, sizeof(s_pads));
+		}
+		memcpy(s_keys, s_global_keys, sizeof(s_keys));
+		memcpy(s_pads, s_global_pads, sizeof(s_pads));
+		for (int b = 0; b < BIND_COUNT; b++)
+			if (layout[b] >= 0) s_pads[b] = layout[b];
+		s_profile_active = true;
+		s_profile_name = sys + " (6 botoes)";
 	}
-	memcpy(s_keys, s_global_keys, sizeof(s_keys));
-	memcpy(s_pads, s_global_pads, sizeof(s_pads));
-	for (int b = 0; b < BIND_COUNT; b++)
-		if (layout[b] >= 0) s_pads[b] = layout[b];
-	s_profile_active = true;
-	s_profile_name = sys + " (6 botoes)";
 	return true;
 }
 

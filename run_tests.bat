@@ -36,6 +36,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     tests\test_input_mouse.cpp ^
     tests\test_menu_nav.cpp ^
     tests\test_cloud_live.cpp ^
+    tests\test_voice_dsp.cpp ^
     tests\test_upscaling_accessibility.cpp ^
     src\karamelo_math.cpp ^
     src\netplay_protocol.cpp ^
@@ -52,6 +53,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     src\cloud_sync.cpp ^
     src\web_admin.cpp ^
     src\voice_chat.cpp ^
+    src\voice_dsp.cpp ^
     src\tray_manager.cpp ^
     src\desktop_chat.cpp ^
     src\color_correction.cpp ^

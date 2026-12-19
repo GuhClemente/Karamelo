@@ -1,9 +1,124 @@
 #include "fsr1.h"
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <algorithm>
+#include <mutex>
 #include <vector>
 #include <thread>
+
+namespace {
+
+class BandWorkerPool {
+public:
+    BandWorkerPool() {
+        unsigned hw = std::thread::hardware_concurrency();
+        int total_bands = (hw > 1) ? (int)((hw > 8) ? 8 : hw) : 1;
+        worker_count_ = total_bands - 1;
+        workers_.reserve((size_t)worker_count_);
+        for (int i = 0; i < worker_count_; ++i) {
+            workers_.emplace_back([this, i]() { WorkerLoop(i); });
+        }
+    }
+
+    ~BandWorkerPool() {
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            stop_ = true;
+            gen_++;
+        }
+        cv_start_.notify_all();
+        for (auto& t : workers_) {
+            if (t.joinable()) t.join();
+        }
+    }
+
+    void Run(int total_rows, void (*fn)(int, int, void*), void* ctx) {
+        if (total_rows <= 0 || !fn) return;
+        if (worker_count_ <= 0 || total_rows < 64) {
+            fn(0, total_rows, ctx);
+            return;
+        }
+        // Serialize concurrent callers (rare; normally only UI render thread calls this)
+        std::lock_guard<std::mutex> call_lk(call_mtx_);
+        int bands = worker_count_ + 1;
+        int step = (total_rows + bands - 1) / bands;
+        int active_workers = 0;
+        {
+            std::lock_guard<std::mutex> lk(mtx_);
+            fn_ = fn;
+            ctx_ = ctx;
+            total_rows_ = total_rows;
+            step_ = step;
+            for (int i = 0; i < worker_count_; ++i) {
+                int a = (i + 1) * step;
+                if (a < total_rows) active_workers++;
+            }
+            remaining_ = active_workers;
+            gen_++;
+        }
+        if (active_workers > 0) cv_start_.notify_all();
+
+        // Main thread runs band 0
+        fn(0, std::min(step, total_rows), ctx);
+
+        if (active_workers > 0) {
+            std::unique_lock<std::mutex> lk(mtx_);
+            cv_done_.wait(lk, [this]() { return remaining_ == 0; });
+        }
+    }
+
+private:
+    void WorkerLoop(int idx) {
+        uint64_t seen_gen = 0;
+        for (;;) {
+            void (*fn)(int, int, void*) = nullptr;
+            void* ctx = nullptr;
+            int a = 0, z = 0;
+            {
+                std::unique_lock<std::mutex> lk(mtx_);
+                cv_start_.wait(lk, [&]() { return stop_ || gen_ != seen_gen; });
+                if (stop_) return;
+                seen_gen = gen_;
+                a = (idx + 1) * step_;
+                z = std::min(a + step_, total_rows_);
+                fn = fn_;
+                ctx = ctx_;
+            }
+            if (a < z && fn) {
+                fn(a, z, ctx);
+                std::lock_guard<std::mutex> lk(mtx_);
+                if (--remaining_ == 0) cv_done_.notify_one();
+            }
+        }
+    }
+
+    int worker_count_ = 0;
+    std::vector<std::thread> workers_;
+    std::mutex call_mtx_;
+    std::mutex mtx_;
+    std::condition_variable cv_start_;
+    std::condition_variable cv_done_;
+    bool stop_ = false;
+    uint64_t gen_ = 0;
+    int remaining_ = 0;
+    int total_rows_ = 0;
+    int step_ = 0;
+    void (*fn_)(int, int, void*) = nullptr;
+    void* ctx_ = nullptr;
+};
+
+static BandWorkerPool& GetBandPool() {
+    static BandWorkerPool s_pool;
+    return s_pool;
+}
+
+} // namespace
+
+void KarameloRunParallelBands(int total_rows, void (*fn)(int y_from, int y_to, void* ctx), void* ctx) {
+    GetBandPool().Run(total_rows, fn, ctx);
+}
 
 // Tabela estática para Lanczos-2 rápida: w(x) = sinc(x) * sinc(x/2)
 static const int LANCZOS_TABLE_STEPS = 512;
@@ -150,24 +265,9 @@ void Fsr1EasuWithPitch(const uint32_t* src, int src_w, int src_h, int src_pitch,
         }
     };
 
-    unsigned hw = std::thread::hardware_concurrency();
-    int bands = (hw > 1) ? (int)((hw > 8) ? 8 : hw) : 1;
-    if (dst_h < 64) bands = 1;
-
-    if (bands <= 1) {
-        process_band(0, dst_h);
-    } else {
-        int step = (dst_h + bands - 1) / bands;
-        std::vector<std::thread> pool;
-        pool.reserve((size_t)bands - 1);
-        for (int b = 1; b < bands; b++) {
-            int a = b * step;
-            int z = std::min(a + step, dst_h);
-            if (a < z) pool.emplace_back(process_band, a, z);
-        }
-        process_band(0, std::min(step, dst_h));
-        for (auto& t : pool) t.join();
-    }
+    KarameloRunParallelBands(dst_h, [](int y0, int y1, void* ctx) {
+        (*static_cast<decltype(process_band)*>(ctx))(y0, y1);
+    }, &process_band);
 }
 
 void Fsr1Easu(const uint32_t* src, int src_w, int src_h, uint32_t* dst, int dst_w, int dst_h) {
@@ -191,10 +291,12 @@ void Fsr1RcasWithPitch(const uint32_t* src, int src_pitch,
 
     // RCAS reads 4 neighbors (x+-1, y+-1). Running in-place (src == dst) both
     // turns the filter recursive and causes a multi-thread data race across
-    // horizontal band boundaries. Snapshot src into a scratch buffer first.
-    std::vector<uint32_t> scratch;
+    // horizontal band boundaries. Reuse a thread-local scratch buffer to avoid
+    // allocating up to 33 MB on the heap every single frame at 4K.
+    thread_local std::vector<uint32_t> scratch;
     if (src == dst) {
-        scratch.resize((size_t)w * (size_t)h);
+        const size_t need = (size_t)w * (size_t)h;
+        if (scratch.size() < need) scratch.resize(need);
         for (int y = 0; y < h; y++) {
             std::memcpy(scratch.data() + (size_t)y * w, src + (size_t)y * src_pitch, (size_t)w * sizeof(uint32_t));
         }
@@ -269,24 +371,9 @@ void Fsr1RcasWithPitch(const uint32_t* src, int src_pitch,
         }
     };
 
-    unsigned hw = std::thread::hardware_concurrency();
-    int bands = (hw > 1) ? (int)((hw > 8) ? 8 : hw) : 1;
-    if (h < 64) bands = 1;
-
-    if (bands <= 1) {
-        process_band(0, h);
-    } else {
-        int step = (h + bands - 1) / bands;
-        std::vector<std::thread> pool;
-        pool.reserve((size_t)bands - 1);
-        for (int b = 1; b < bands; b++) {
-            int a = b * step;
-            int z = std::min(a + step, h);
-            if (a < z) pool.emplace_back(process_band, a, z);
-        }
-        process_band(0, std::min(step, h));
-        for (auto& t : pool) t.join();
-    }
+    KarameloRunParallelBands(h, [](int y0, int y1, void* ctx) {
+        (*static_cast<decltype(process_band)*>(ctx))(y0, y1);
+    }, &process_band);
 }
 
 void Fsr1Rcas(const uint32_t* src, uint32_t* dst, int w, int h, float sharpness) {
@@ -309,7 +396,10 @@ void Fsr1UpscaleWithPitch(const uint32_t* src, int src_w, int src_h, int src_pit
         return;
     }
 
-    std::vector<uint32_t> easu_temp((size_t)dst_w * dst_h);
+    // Reuse thread-local EASU intermediate buffer (avoids 33 MB/frame heap churn at 4K)
+    thread_local std::vector<uint32_t> easu_temp;
+    const size_t need = (size_t)dst_w * (size_t)dst_h;
+    if (easu_temp.size() < need) easu_temp.resize(need);
     Fsr1EasuWithPitch(src, src_w, src_h, src_pitch, easu_temp.data(), dst_w, dst_h, dst_w);
 
     if (sharpness > 0.0f) {

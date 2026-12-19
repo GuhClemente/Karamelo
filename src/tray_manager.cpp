@@ -49,27 +49,47 @@ enum TrayCmdId
 	ID_TRAY_EXIT         = 41011
 };
 
+static void Utf8ToWideTruncated(const char* src, wchar_t* dst, size_t dst_cap)
+{
+	if (!dst || dst_cap == 0) return;
+	dst[0] = L'\0';
+	if (!src || !src[0]) return;
+	int needed = MultiByteToWideChar(CP_UTF8, 0, src, -1, NULL, 0);
+	if (needed <= 0) return;
+	if ((size_t)needed <= dst_cap)
+	{
+		MultiByteToWideChar(CP_UTF8, 0, src, -1, dst, (int)dst_cap);
+	}
+	else
+	{
+		std::wstring tmp((size_t)needed, L'\0');
+		MultiByteToWideChar(CP_UTF8, 0, src, -1, tmp.data(), needed);
+		wcsncpy_s(dst, dst_cap, tmp.c_str(), _TRUNCATE);
+	}
+	dst[dst_cap - 1] = L'\0';
+}
+
 static void UpdateWin32TrayTooltip()
 {
-	if (!g_tray_hwnd || !g_tray_added) return;
-
-	NOTIFYICONDATAW nid{};
-	nid.cbSize = sizeof(nid);
-	nid.hWnd = g_tray_hwnd;
-	nid.uID = kTrayIconId;
-	nid.uFlags = NIF_TIP;
-
-	const char* st_str = TrayManagerGetStatusName((TrayPresenceStatus)g_tray_status.load());
+	HWND hwnd = NULL;
 	char tip_utf8[128];
+	const char* st_str = TrayManagerGetStatusName((TrayPresenceStatus)g_tray_status.load());
 	{
 		std::lock_guard<std::mutex> lk(g_tray_mutex);
+		if (!g_tray_hwnd || !g_tray_added) return;
+		hwnd = g_tray_hwnd;
 		if (!g_tray_game_title.empty() && g_tray_status.load() == TRAY_STATUS_PLAYING)
 			snprintf(tip_utf8, sizeof(tip_utf8), "Karamelo - %s (%s)", st_str, g_tray_game_title.c_str());
 		else
 			snprintf(tip_utf8, sizeof(tip_utf8), "Karamelo - %s", st_str);
 	}
 
-	MultiByteToWideChar(CP_UTF8, 0, tip_utf8, -1, nid.szTip, (int)(sizeof(nid.szTip) / sizeof(wchar_t)));
+	NOTIFYICONDATAW nid{};
+	nid.cbSize = sizeof(nid);
+	nid.hWnd = hwnd;
+	nid.uID = kTrayIconId;
+	nid.uFlags = NIF_TIP;
+	Utf8ToWideTruncated(tip_utf8, nid.szTip, sizeof(nid.szTip) / sizeof(wchar_t));
 	Shell_NotifyIconW(NIM_MODIFY, &nid);
 }
 
@@ -177,17 +197,27 @@ void TrayManagerShowNotification(const char* title, const char* message, bool pl
 	if (!title || !message) return;
 
 #ifdef _WIN32
-	if (g_tray_hwnd && g_tray_added && g_tray_enabled.load())
+	HWND hwnd = NULL;
+	bool can_notify = false;
+	{
+		std::lock_guard<std::mutex> lk(g_tray_mutex);
+		if (g_tray_hwnd && g_tray_added && g_tray_enabled.load())
+		{
+			hwnd = g_tray_hwnd;
+			can_notify = true;
+		}
+	}
+	if (can_notify)
 	{
 		NOTIFYICONDATAW nid{};
 		nid.cbSize = sizeof(nid);
-		nid.hWnd = g_tray_hwnd;
+		nid.hWnd = hwnd;
 		nid.uID = kTrayIconId;
 		nid.uFlags = NIF_INFO;
 		nid.dwInfoFlags = NIIF_INFO | (play_chime ? 0 : NIIF_NOSOUND);
 
-		MultiByteToWideChar(CP_UTF8, 0, title, -1, nid.szInfoTitle, (int)(sizeof(nid.szInfoTitle) / sizeof(wchar_t)));
-		MultiByteToWideChar(CP_UTF8, 0, message, -1, nid.szInfo, (int)(sizeof(nid.szInfo) / sizeof(wchar_t)));
+		Utf8ToWideTruncated(title, nid.szInfoTitle, sizeof(nid.szInfoTitle) / sizeof(wchar_t));
+		Utf8ToWideTruncated(message, nid.szInfo, sizeof(nid.szInfo) / sizeof(wchar_t));
 		Shell_NotifyIconW(NIM_MODIFY, &nid);
 	}
 	else if (play_chime)

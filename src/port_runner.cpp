@@ -375,11 +375,12 @@ static std::string FindBestExecutable(const std::string& dir) {
 
     if (!top_level.empty()) return BestExeAmong(top_level);
 
-    // Root-level "launch.bat" (or "launch.sh" on Linux)
+    // Root-level "launch.bat" (Windows) or "launch.sh" (Linux/macOS)
     std::error_code lb_ec;
+#ifdef _WIN32
     fs::path launch_bat = fs::path(dir) / "launch.bat";
     if (fs::exists(launch_bat, lb_ec)) return launch_bat.string();
-#ifndef _WIN32
+#else
     fs::path launch_sh = fs::path(dir) / "launch.sh";
     if (fs::exists(launch_sh, lb_ec)) return launch_sh.string();
 #endif
@@ -599,7 +600,11 @@ static bool LooksLikeCompanionTool(const std::string& lower_name) {
     return ContainsAny(lower_name, { "assetbuilder", "asset-builder", "toolkit", "buildtools",
                                       "build-tools", "sdk", "debug-symbols", "debug_symbols",
                                       "-pdb", "_pdb", "symbols", "-mods", "_mods", "mods.zip",
-                                      "modpack", "bhoppack", "classicspack" });
+                                      "modpack", "bhoppack", "classicspack",
+                                      // Parasite Eve ships its save editor and
+                                      // translator next to the game, same OS tags.
+                                      "save-editor", "save_editor", "saveeditor",
+                                      "translator" });
 }
 
 // Prefers an archive over a bare .exe/.msi when a release offers both -
@@ -2240,20 +2245,58 @@ static bool LaunchResolvedExecutable(const std::string& exe_path, const PortDefi
     std::wstring wexe = abs_exe.wstring();
     std::wstring wdir = abs_dir.wstring();
 
-    // Run one-time setup directly via CreateProcessW (never concatenated into
-    // cmd.exe /c, where quotes or %VAR% in setup_args / {iso} could inject
-    // commands). Wait for exit code 0 before starting the launcher.
+    // Helper: resolve %SystemRoot%\System32\cmd.exe safely and reject shell
+    // metacharacters before invoking any .bat/.cmd script.
+    auto resolve_system_cmd = []() -> std::wstring {
+        wchar_t sysdir[MAX_PATH] = { 0 };
+        UINT n = GetSystemDirectoryW(sysdir, MAX_PATH);
+        if (n > 0 && n < MAX_PATH - 10)
+            return std::wstring(sysdir) + L"\\cmd.exe";
+        return L"C:\\Windows\\System32\\cmd.exe";
+    };
+    auto has_cmd_meta = [](const std::wstring& s) -> bool {
+        for (wchar_t ch : s) {
+            if (ch == L'&' || ch == L'|' || ch == L'<' || ch == L'>' ||
+                ch == L'^' || ch == L'%' || ch == L'"' || ch == L'\r' || ch == L'\n')
+                return true;
+        }
+        return false;
+    };
+
+    // Run one-time setup (.exe directly via CreateProcessW; .cmd/.bat such as
+    // Setup-Tandem.cmd via resolved System32\cmd.exe with metacharacter validation).
     if (run_setup) {
         fs::path setup_exe = (abs_dir / def->setup_relpath).make_preferred();
         std::wstring wsetup = setup_exe.wstring();
-        std::wstring setup_cmd = QuoteWinArg(wsetup);
-        for (const auto& a : setup_args) setup_cmd += L" " + QuoteWinArg(fs::path(a).wstring());
-        std::vector<wchar_t> sbuf(setup_cmd.begin(), setup_cmd.end());
-        sbuf.push_back(L'\0');
+        std::string setup_ext = ToLowerStr(setup_exe.extension().string());
+        bool setup_is_script = (setup_ext == ".bat" || setup_ext == ".cmd");
+
         STARTUPINFOW ssi = { sizeof(STARTUPINFOW) };
         PROCESS_INFORMATION spi = { 0 };
         CoreSetToast(Tr("COMPILANDO O JOGO DO SEU ISO - PODE LEVAR VARIOS MINUTOS", "BUILDING THE GAME FROM YOUR ISO - THIS MAY TAKE SEVERAL MINUTES"), 600);
-        BOOL sok = CreateProcessW(wsetup.c_str(), sbuf.data(), NULL, NULL, FALSE, 0, NULL, wdir.c_str(), &ssi, &spi);
+        BOOL sok = FALSE;
+        if (setup_is_script) {
+            bool safe_args = !has_cmd_meta(wsetup);
+            std::wstring cmdline = L"cmd.exe /c \"\"" + wsetup + L"\"";
+            for (const auto& a : setup_args) {
+                std::wstring wa = fs::path(a).wstring();
+                if (has_cmd_meta(wa)) { safe_args = false; break; }
+                cmdline += L" \"" + wa + L"\"";
+            }
+            cmdline += L"\"";
+            if (safe_args) {
+                std::wstring sys_cmd = resolve_system_cmd();
+                std::vector<wchar_t> sbuf(cmdline.begin(), cmdline.end());
+                sbuf.push_back(L'\0');
+                sok = CreateProcessW(sys_cmd.c_str(), sbuf.data(), NULL, NULL, FALSE, 0, NULL, wdir.c_str(), &ssi, &spi);
+            }
+        } else {
+            std::wstring setup_cmd = QuoteWinArg(wsetup);
+            for (const auto& a : setup_args) setup_cmd += L" " + QuoteWinArg(fs::path(a).wstring());
+            std::vector<wchar_t> sbuf(setup_cmd.begin(), setup_cmd.end());
+            sbuf.push_back(L'\0');
+            sok = CreateProcessW(wsetup.c_str(), sbuf.data(), NULL, NULL, FALSE, 0, NULL, wdir.c_str(), &ssi, &spi);
+        }
         if (!sok) {
             if (window) SDL_RestoreWindow(window);
             CoreSetToast(Tr("FALHA AO INICIAR INSTALADOR DO PORT", "COULD NOT START PORT SETUP"), 180);
@@ -2286,19 +2329,26 @@ static bool LaunchResolvedExecutable(const std::string& exe_path, const PortDefi
     }
 
     // .bat/.cmd (Severed Chains among them) aren't real PE executables -
-    // CreateProcessW can't run one as lpApplicationName directly, it has to
-    // go through cmd.exe /c. lpCommandLine must be a writable buffer per the
-    // Win32 docs (CreateProcessW may modify it while splitting arguments),
-    // so this builds one instead of handing it a std::wstring's own storage.
+    // resolve %SystemRoot%\System32\cmd.exe explicitly and reject metacharacters.
     std::string ext_lower = ToLowerStr(abs_exe.extension().string());
     bool is_script = (ext_lower == ".bat" || ext_lower == ".cmd");
 
-    BOOL ok;
+    BOOL ok = FALSE;
     if (is_script) {
-        std::wstring cmdline = L"cmd.exe /c \"\"" + wexe + L"\"\"";
-        std::vector<wchar_t> buf(cmdline.begin(), cmdline.end());
-        buf.push_back(L'\0');
-        ok = CreateProcessW(NULL, buf.data(), NULL, NULL, FALSE, 0, NULL, wdir.c_str(), &si, &pi);
+        bool safe_args = !has_cmd_meta(wexe);
+        std::wstring cmdline = L"cmd.exe /c \"\"" + wexe + L"\"";
+        for (const auto& a : extra_args) {
+            std::wstring wa = fs::path(a).wstring();
+            if (has_cmd_meta(wa)) { safe_args = false; break; }
+            cmdline += L" \"" + wa + L"\"";
+        }
+        cmdline += L"\"";
+        if (safe_args) {
+            std::wstring sys_cmd = resolve_system_cmd();
+            std::vector<wchar_t> buf(cmdline.begin(), cmdline.end());
+            buf.push_back(L'\0');
+            ok = CreateProcessW(sys_cmd.c_str(), buf.data(), NULL, NULL, FALSE, 0, NULL, wdir.c_str(), &si, &pi);
+        }
     } else if (extra_args.empty() && (!def || def->console_log_relpath.empty())) {
         ok = CreateProcessW(wexe.c_str(), NULL, NULL, NULL, FALSE, 0, NULL, wdir.c_str(), &si, &pi);
     } else {
@@ -2561,7 +2611,7 @@ bool PortLaunch(const std::string& port_id) {
     // else (an unknown id, or a known one with no repo configured) has
     // nothing to download - say so and stop.
     if (exe_path.empty() || needs_x360_prep || needs_psp_prep) {
-        if (exe_path.empty() && (!def || (def->repo.empty() && def->downloads_json_url.empty()))) {
+        if (exe_path.empty() && (!def || (def->repo.empty() && def->downloads_json_url.empty() && def->direct_url.empty()))) {
             CoreSetToast(Tr("PORT NAO INSTALADO EM ports/", "PORT NOT INSTALLED IN ports/"), 200);
             return false;
         }
@@ -2586,6 +2636,7 @@ bool PortLaunch(const std::string& port_id) {
 
         PortDefinition def_copy = *def;
         s_active_bg_threads.fetch_add(1);
+        try {
         std::thread([def_copy, needs_download]() {
             std::string error;
             if (needs_download) {
@@ -2644,6 +2695,12 @@ bool PortLaunch(const std::string& port_id) {
             s_has_pending_launch.store(true);
             s_active_bg_threads.fetch_sub(1);
         }).detach();
+        } catch (...) {
+            s_installing.store(false);
+            s_active_bg_threads.fetch_sub(1);
+            CoreSetToast(Tr("FALHA AO INICIAR DOWNLOAD DO PORT", "COULD NOT START PORT DOWNLOAD"), 200);
+            return false;
+        }
 
         return true;
     }

@@ -460,11 +460,16 @@ bool GamepadGetGuideButton(int slot)
 const char* GamepadGetDeviceName(int slot)
 {
 	if (slot < 0 || slot >= 4) return nullptr;
+	thread_local char s_name_copy[128];
+	s_name_copy[0] = '\0';
 	AcquireSRWLockShared(&s_pads_lock);
 	SDL_Gamepad* gp = s_pads[slot];
 	const char* name = gp ? SDL_GetGamepadName(gp) : nullptr;
+	bool has_name = (name && name[0]);
+	if (has_name)
+		strncpy_s(s_name_copy, sizeof(s_name_copy), name, _TRUNCATE);
 	ReleaseSRWLockShared(&s_pads_lock);
-	return name;
+	return has_name ? s_name_copy : nullptr;
 }
 
 int GamepadGetDeviceType(int slot)

@@ -119,7 +119,11 @@ void CoreSetPlaybackMute(bool mute);
 // frames_duration e convertido para tempo de relogio (quadros a 60 fps) e a
 // mensagem expira sozinha nesse prazo - com ou sem core rodando. Nao depende
 // mais de CoreUpdateToast() ser chamado a cada quadro.
+// CoreSetToast substitui imediatamente (ideal para acoes diretas do usuario);
+// CoreQueueToast enfileira quando ja ha toast ativo (ideal para notificacoes
+// assincronas como versao inicial, RetroAchievements, Nuvem e controles).
 void CoreSetToast(const char* message, int frames_duration = 120);
+void CoreQueueToast(const char* message, int frames_duration = 180);
 const char* CoreGetToast();
 bool CoreIsToastActive();
 void CoreUpdateToast();

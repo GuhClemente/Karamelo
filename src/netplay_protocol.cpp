@@ -1,4 +1,4 @@
-﻿#include "netplay_protocol.h"
+#include "netplay_protocol.h"
 
 #include <string.h>
 #include <cstddef>
@@ -48,7 +48,25 @@ void NetStream::Feed(const uint8_t* data, size_t len)
 		buf_.erase(buf_.begin(), buf_.begin() + (std::ptrdiff_t)pos_);
 		pos_ = 0;
 	}
-	buf_.insert(buf_.end(), data, data + len);
+	// Hard cap against unbounded OOM exhaustion from a malicious peer
+	constexpr size_t kMaxStreamBuf = (size_t)NET_MAX_BLOB + sizeof(NetPacket) + 65536u;
+	const size_t unread = buf_.size() - pos_;
+	if (unread >= kMaxStreamBuf) return;
+	const size_t avail = kMaxStreamBuf - unread;
+	const size_t take = (len <= avail) ? len : avail;
+	buf_.insert(buf_.end(), data, data + take);
+}
+
+static size_t MaxBlobSizeForKind(uint32_t kind)
+{
+	switch (kind)
+	{
+	case NET_BLOB_SESSION: return 16u * 1024u;       // 16 KB session metadata
+	case NET_BLOB_MASK:    return 64u * 1024u;       // 64 KB state mask
+	case NET_BLOB_CHECK:   return 16u * 1024u * 1024u;
+	case NET_BLOB_STATE:   return (size_t)NET_MAX_BLOB;
+	default:               return 0;                 // reject unknown blob kinds
+	}
 }
 
 bool NetStream::Next(NetPacket& out, std::vector<uint8_t>& blob)
@@ -60,7 +78,7 @@ bool NetStream::Next(NetPacket& out, std::vector<uint8_t>& blob)
 
 		memcpy(&out, buf_.data() + pos_, sizeof(NetPacket));
 		if (out.type < NET_TYPE_HELLO || out.type > NET_TYPE_SESSION_END ||
-		    (out.type == NET_TYPE_BLOB && out.send_tick > NET_MAX_BLOB))
+		    (out.type == NET_TYPE_BLOB && (out.send_tick > NET_MAX_BLOB || out.send_tick > MaxBlobSizeForKind(out.frame_seq))))
 		{
 			pos_++;
 			continue;

@@ -353,7 +353,15 @@ static int                     g_listen_sock = -1;
 void WebAdminRegeneratePin()
 {
 	uint8_t rnd[2] = { 0, 0 };
-	OsRandomBytes(rnd, sizeof(rnd));
+	bool ok = OsRandomBytes(rnd, sizeof(rnd));
+	if (!ok)
+	{
+		// Fallback entropy mix if OS CSPRNG fails so PIN is never stuck at "1000"
+		uint64_t t = (uint64_t)std::chrono::high_resolution_clock::now().time_since_epoch().count();
+		t ^= (uint64_t)(uintptr_t)&rnd * 0x9e3779b97f4a7c15ULL;
+		rnd[0] = (uint8_t)(t & 0xFFu);
+		rnd[1] = (uint8_t)((t >> 8) & 0xFFu);
+	}
 	uint16_t val = (uint16_t)(((uint16_t)rnd[0] << 8) | rnd[1]) % 9000u + 1000u;
 	char buf[8];
 	snprintf(buf, sizeof(buf), "%04u", (unsigned)val);
@@ -372,7 +380,7 @@ void WebAdminRegisterHooks(const WebAdminHooks& hooks)
 
 const char* WebAdminGetPin()
 {
-	static char s_pin[8];
+	thread_local char s_pin[8];
 	std::lock_guard<std::mutex> lk(g_web_mutex);
 	snprintf(s_pin, sizeof(s_pin), "%s", g_web_pin.c_str());
 	return s_pin;
@@ -390,7 +398,7 @@ int WebAdminGetPort()
 
 const char* WebAdminGetUrl()
 {
-	static char s_url[128];
+	thread_local char s_url[128];
 	std::lock_guard<std::mutex> lk(g_web_mutex);
 	snprintf(s_url, sizeof(s_url), "%s", g_web_url.c_str());
 	return s_url;
@@ -398,7 +406,7 @@ const char* WebAdminGetUrl()
 
 const char* WebAdminGetLocalUrl()
 {
-	static char s_local[128];
+	thread_local char s_local[128];
 	int port = g_web_port.load();
 	if (port <= 0) port = 8080;
 	snprintf(s_local, sizeof(s_local), "http://localhost:%d", port);
@@ -544,7 +552,7 @@ static std::string WebAdminBuildStatusJson(const std::string& csrf_token = "")
 	ss << ",\"arch\":" << JsonQuote(APP_ARCH);
 	ss << ",\"systems_count\":" << APP_SYSTEM_COUNT;
 	ss << ",\"core_engines\":" << APP_CORE_ENGINES;
-	ss << ",\"ports_count\":115";
+	ss << ",\"ports_count\":117";
 
 	bool running = (g_hooks.is_running ? g_hooks.is_running() : false);
 	ss << ",\"game_running\":" << (running ? "true" : "false");
@@ -1862,7 +1870,7 @@ input:checked + .slider:before {
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">37 Sistemas Retrô</div>
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">42 Motores Libretro</div>
-            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">115 PC Ports &amp; Recompilados</div>
+            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">117 PC Ports &amp; Recompilados</div>
           </div>
           <p class="card-desc">
             Arquitetura C++20 limpa (clean-room), inspirada no visual e OSD do MiSTer FPGA, porém 100% nativa para PC e dispositivos modernos.
@@ -1874,16 +1882,16 @@ input:checked + .slider:before {
             </div>
             <div class="eco-card">
               <h4><span>🍎 macOS (Apple Silicon)</span><span class="badge badge-ok">Pronto</span></h4>
-              <p>Nativo M1/M2/M3/M4 ARM64, Cocoa, Metal/OpenGL, SDL3 estático sem Homebrew, e 52 PC Ports compilados em Mach-O nativo.</p>
+              <p>Nativo M1/M2/M3/M4 ARM64, Cocoa, Metal/OpenGL, SDL3 estático sem Homebrew, e 54 PC Ports compilados em Mach-O nativo.</p>
 )raw";
 	h << R"raw(            </div>
             <div class="eco-card">
               <h4><span>🐧 Linux (x86_64 / Deck)</span><span class="badge badge-ok">Pronto</span></h4>
-              <p>SDL3 nativo, OpenGL, PipeWire/ALSA, 73 PC Ports nativos ELF64, pronto para Steam Deck e mini PCs de sala de estar.</p>
+              <p>SDL3 nativo, OpenGL, PipeWire/ALSA, 75 PC Ports nativos ELF64, pronto para Steam Deck e mini PCs de sala de estar.</p>
             </div>
             <div class="eco-card">
-              <h4><span>📀 Karamelo OS (Futuro)</span><span class="badge" style="color:var(--text-muted);border-color:var(--border-subtle);">Planejado</span></h4>
-              <p>Ideia de uma distribuição Linux mínima que inicia direto no OSD do Karamelo, para portáteis e pendrives.</p>
+              <h4><span>📀 Karamelo OS (Console &amp; Stream)</span><span class="badge badge-ok">Pronto</span></h4>
+              <p>Distribuição Linux dedicada (edições Console e Stream) que inicia direto no OSD do Karamelo, para PCs de sala, mini PCs e pendrives.</p>
             </div>
             <div class="eco-card">
               <h4><span>🍓 Raspberry Pi &amp; SBCs (Futuro)</span><span class="badge" style="color:var(--text-muted);border-color:var(--border-subtle);">Planejado</span></h4>
@@ -2313,7 +2321,7 @@ async function loadStatus(){
   const d=await r.json();
   if(d.csrf_token) csrfToken=d.csrf_token;
   const pEl=document.getElementById('lbl-platform');if(pEl)pEl.textContent=d.platform||'LAN';
-  const vEl=document.getElementById('lbl-version');if(vEl)vEl.textContent='v'+(d.version||'0.98');
+  const vEl=document.getElementById('lbl-version');if(vEl)vEl.textContent='v'+(d.version||')raw" APP_VERSION R"raw(');
   const gSt=document.getElementById('lbl-game-status');if(gSt)gSt.textContent=d.game_running?'RODANDO JOGO':'NO MENU OSD';
   
   const gName = d.game_running?(d.game_name||'Jogo Desconhecido'):'Menu Principal OSD';
@@ -2516,16 +2524,21 @@ if(!statusTimer) statusTimer=setInterval(()=>{loadStatus();if(document.getElemen
 	return h.str();
 }
 
+// Anchor header lookup strictly to "\r\n<name>:" after the request line so
+// neither the URL query string nor a suffix header (e.g. X-Content-Length:) can spoof it.
 static std::string ExtractHeaderValue(const std::string& headers, const std::string& name)
 {
-	std::string lower_h = headers;
-	std::string lower_n = name + ":";
-	std::transform(lower_h.begin(), lower_h.end(), lower_h.begin(), [](unsigned char c) { return (char)tolower(c); });
-	std::transform(lower_n.begin(), lower_n.end(), lower_n.begin(), [](unsigned char c) { return (char)tolower(c); });
+	size_t first_crlf = headers.find("\r\n");
+	if (first_crlf == std::string::npos) return "";
 
-	size_t pos = lower_h.find(lower_n);
+	std::string lower_h = headers;
+	std::string needle = "\r\n" + name + ":";
+	std::transform(lower_h.begin(), lower_h.end(), lower_h.begin(), [](unsigned char c) { return (char)tolower(c); });
+	std::transform(needle.begin(), needle.end(), needle.begin(), [](unsigned char c) { return (char)tolower(c); });
+
+	size_t pos = lower_h.find(needle, first_crlf);
 	if (pos == std::string::npos) return "";
-	pos += lower_n.size();
+	pos += needle.size();
 	while (pos < headers.size() && (headers[pos] == ' ' || headers[pos] == '\t')) pos++;
 	size_t end = headers.find_first_of("\r\n", pos);
 	return headers.substr(pos, end == std::string::npos ? std::string::npos : (end - pos));
@@ -2572,11 +2585,18 @@ static std::string UrlDecodeParam(const std::string& in)
 static std::string GetQueryParam(const std::string& query, const std::string& key)
 {
 	std::string pattern = key + "=";
-	size_t pos = query.find(pattern);
-	if (pos == std::string::npos) return "";
-	pos += pattern.size();
-	size_t end = query.find('&', pos);
-	return UrlDecodeParam(query.substr(pos, end == std::string::npos ? std::string::npos : (end - pos)));
+	size_t pos = 0;
+	while ((pos = query.find(pattern, pos)) != std::string::npos)
+	{
+		if (pos == 0 || query[pos - 1] == '&')
+		{
+			pos += pattern.size();
+			size_t end = query.find('&', pos);
+			return UrlDecodeParam(query.substr(pos, end == std::string::npos ? std::string::npos : (end - pos)));
+		}
+		pos += 1;
+	}
+	return "";
 }
 
 static void SendHttpResponse(
@@ -2653,6 +2673,8 @@ static void HandleClientConnection(
 	char chunk[4096];
 	size_t header_end = std::string::npos;
 	size_t content_len = 0;
+	constexpr size_t kMaxHeaderBytes = 16u * 1024u;
+	constexpr size_t kMaxUnauthBodyBytes = 16u * 1024u;
 
 	while (req.size() < 65u * 1024u * 1024u && g_web_running.load())
 	{
@@ -2664,18 +2686,47 @@ static void HandleClientConnection(
 		if (header_end == std::string::npos)
 		{
 			header_end = req.find("\r\n\r\n");
+			if (header_end == std::string::npos && req.size() > kMaxHeaderBytes)
+			{
+				SendHttpResponse(cli, "431 Request Header Fields Too Large", "application/json", "{\"error\":\"headers_too_large\"}");
+				return;
+			}
 			if (header_end != std::string::npos)
 			{
-				std::string cl_str = ExtractHeaderValue(req.substr(0, header_end), "Content-Length");
+				std::string hdrs_preview = req.substr(0, header_end);
+				std::string cl_str = ExtractHeaderValue(hdrs_preview, "Content-Length");
 				if (!cl_str.empty())
 				{
-					long long parsed = atoll(cl_str.c_str());
-					if (parsed > 0 && parsed <= 64LL * 1024LL * 1024LL)
-						content_len = (size_t)parsed;
-					else if (parsed > 64LL * 1024LL * 1024LL)
+					char* endp = nullptr;
+					long long parsed = strtoll(cl_str.c_str(), &endp, 10);
+					if (endp == cl_str.c_str() || parsed < 0)
+					{
+						SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_content_length\"}");
+						return;
+					}
+					if (parsed > 64LL * 1024LL * 1024LL)
 					{
 						SendHttpResponse(cli, "413 Payload Too Large", "application/json", "{\"error\":\"file_too_large\"}");
 						return;
+					}
+					content_len = (size_t)parsed;
+					// Enforce auth BEFORE buffering large (>16 KB) request bodies to prevent unauth 64 MB RAM DoS
+					if (content_len > kMaxUnauthBodyBytes)
+					{
+						std::string pre_sid = ExtractCookieSid(hdrs_preview);
+						bool pre_ok = false;
+						if (!pre_sid.empty())
+						{
+							std::lock_guard<std::mutex> lk(g_web_mutex);
+							auto it = g_sessions.find(pre_sid);
+							if (it != g_sessions.end() && (int64_t)time(NULL) < it->second.expires_utc)
+								pre_ok = true;
+						}
+						if (!pre_ok)
+						{
+							SendHttpResponse(cli, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+							return;
+						}
 					}
 				}
 			}
@@ -2786,6 +2837,11 @@ static void HandleClientConnection(
 		WebSession sess;
 		sess.session_id = RandomHexToken(32);
 		sess.csrf_token = RandomHexToken(32);
+		if (sess.session_id.empty() || sess.csrf_token.empty())
+		{
+			SendHttpResponse(cli, "500 Internal Server Error", "application/json", "{\"error\":\"rng_failure\"}");
+			return;
+		}
 		sess.expires_utc = now_utc + 1800; // 30-min expiration
 
 		{
@@ -2808,6 +2864,7 @@ static void HandleClientConnection(
 	WebSession active_sess;
 	bool session_valid = false;
 	int64_t now_utc = (int64_t)time(NULL);
+	if (!sid.empty())
 	{
 		std::lock_guard<std::mutex> lk(g_web_mutex);
 		auto it = g_sessions.find(sid);
@@ -3153,16 +3210,25 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 		}
 
 		std::string safe_fn = WebAdminSanitizeFilename(fn);
-		if (!WebAdminIsAllowedTargetSystem(sys) || safe_fn.empty())
+		if (!WebAdminIsAllowedTargetSystem(sys) || safe_fn.empty() || !WebAdminIsAllowedUploadExtension(safe_fn))
 		{
 			SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_delete_params\"}");
 			return;
 		}
 
 		fs::path dir = ResolveSystemRomDir(sys);
-		fs::path target = dir / safe_fn;
-		std::error_code ec;
-		if (fs::exists(target, ec))
+		std::error_code ec1, ec2, ec;
+		fs::path canonical_dir = fs::weakly_canonical(dir, ec1);
+		fs::path target = fs::weakly_canonical(dir / safe_fn, ec2);
+		std::string dir_prefix = canonical_dir.string();
+		if (!dir_prefix.empty() && dir_prefix.back() != '/' && dir_prefix.back() != '\\')
+			dir_prefix.push_back((char)fs::path::preferred_separator);
+		if (ec1 || ec2 || dir_prefix.empty() || target.string().rfind(dir_prefix, 0) != 0)
+		{
+			SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"path_boundary_violation\"}");
+			return;
+		}
+		if (fs::is_regular_file(target, ec))
 		{
 			fs::remove(target, ec);
 			SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true}");
@@ -3309,7 +3375,7 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 		std::error_code ec;
 		fs::path target_root = (sys_dir.rfind("bios", 0) == 0)
 			? fs::path(sys_dir)
-			: (fs::path("roms") / sys_dir);
+			: ResolveSystemRomDir(sys_dir);
 		fs::create_directories(target_root, ec);
 
 		std::error_code ec1, ec2;

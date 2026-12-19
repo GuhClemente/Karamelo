@@ -122,8 +122,8 @@ static retro_get_memory_size_t p_retro_get_memory_size = NULL;
 typedef void (*retro_set_n64_upscale_t)(int mode);
 static retro_set_n64_upscale_t p_retro_set_n64_upscale = NULL;
 
-static bool is_core_loaded = false;
-static bool is_game_loaded = false;
+static std::atomic<bool> is_core_loaded{ false };
+static std::atomic<bool> is_game_loaded{ false };
 static DWORD s_game_loaded_tick = 0; // GetTickCount() when the current game finished loading
 static bool  s_core_faulted = false;   // retro_run raised an exception this session - never call it again
 static enum retro_pixel_format core_pixel_format = RETRO_PIXEL_FORMAT_0RGB1555;
@@ -359,6 +359,15 @@ static void CarryStateOnFrame();
 static CRITICAL_SECTION toast_lock;
 static char  toast_message[128] = "";
 static char  toast_readback[128] = "";
+#define TOAST_QUEUE_CAP 8
+struct ToastQueueItem {
+	char message[128];
+	int  frames_duration;
+};
+static ToastQueueItem toast_queue[TOAST_QUEUE_CAP] = {};
+static int            toast_queue_head = 0;
+static int            toast_queue_count = 0;
+static volatile LONG  toast_has_queued = 0;
 // Prazo em relogio de parede (GetTickCount64), nao em quadros. A contagem era
 // feita por CoreUpdateToast(), que so roda no laco de quadros do core - entao
 // sem jogo carregado nada descontava, e qualquer mensagem disparada pelo menu
@@ -373,6 +382,25 @@ static LONGLONG ToastFramesToMs(int frames) { return (LONGLONG)frames * 1000 / 6
 static bool ToastExpired()
 {
 	return (LONGLONG)GetTickCount64() >= InterlockedCompareExchange64(&toast_expires_ms, 0, 0);
+}
+static void AdvanceToastQueueLocked()
+{
+	if (toast_queue_count > 0)
+	{
+		const ToastQueueItem& next = toast_queue[toast_queue_head];
+		strncpy_s(toast_message, sizeof(toast_message), next.message, _TRUNCATE);
+		InterlockedExchange64(&toast_expires_ms,
+			next.frames_duration > 0 ? (LONGLONG)GetTickCount64() + ToastFramesToMs(next.frames_duration) : 0);
+		toast_queue_head = (toast_queue_head + 1) % TOAST_QUEUE_CAP;
+		toast_queue_count--;
+		InterlockedExchange(&toast_has_queued, toast_queue_count > 0 ? 1 : 0);
+	}
+	else
+	{
+		toast_message[0] = '\0';
+		InterlockedExchange64(&toast_expires_ms, 0);
+		InterlockedExchange(&toast_has_queued, 0);
+	}
 }
 
 // Initialised before main() runs, so no thread can race the initialisation.
@@ -476,6 +504,56 @@ void CoreSetToast(const char* message, int frames_duration)
 	strncpy_s(toast_message, sizeof(toast_message), message, _TRUNCATE);
 	InterlockedExchange64(&toast_expires_ms,
 		frames_duration > 0 ? (LONGLONG)GetTickCount64() + ToastFramesToMs(frames_duration) : 0);
+	if (frames_duration <= 0 || message[0] == '\0')
+	{
+		toast_queue_head = 0;
+		toast_queue_count = 0;
+		InterlockedExchange(&toast_has_queued, 0);
+	}
+	LeaveCriticalSection(&toast_lock);
+}
+
+void CoreQueueToast(const char* message, int frames_duration)
+{
+	if (!message || message[0] == '\0' || frames_duration <= 0) return;
+
+	CoreLogPrintf(RETRO_LOG_INFO, "[TOAST] %s", message);
+
+	EnterCriticalSection(&toast_lock);
+	const bool currently_active = !ToastExpired() && toast_message[0] != '\0';
+	if (!currently_active && toast_queue_count == 0)
+	{
+		strncpy_s(toast_message, sizeof(toast_message), message, _TRUNCATE);
+		InterlockedExchange64(&toast_expires_ms, (LONGLONG)GetTickCount64() + ToastFramesToMs(frames_duration));
+	}
+	else
+	{
+		// Skip consecutive duplicates so rapid reconnects don't spam the queue.
+		bool dup = false;
+		if (toast_queue_count > 0)
+		{
+			int last_idx = (toast_queue_head + toast_queue_count - 1) % TOAST_QUEUE_CAP;
+			if (strcmp(toast_queue[last_idx].message, message) == 0) dup = true;
+		}
+		else if (currently_active && strcmp(toast_message, message) == 0)
+		{
+			dup = true;
+		}
+
+		if (!dup)
+		{
+			if (toast_queue_count == TOAST_QUEUE_CAP)
+			{
+				toast_queue_head = (toast_queue_head + 1) % TOAST_QUEUE_CAP;
+				toast_queue_count--;
+			}
+			int tail = (toast_queue_head + toast_queue_count) % TOAST_QUEUE_CAP;
+			strncpy_s(toast_queue[tail].message, sizeof(toast_queue[tail].message), message, _TRUNCATE);
+			toast_queue[tail].frames_duration = frames_duration;
+			toast_queue_count++;
+			InterlockedExchange(&toast_has_queued, 1);
+		}
+	}
 	LeaveCriticalSection(&toast_lock);
 }
 
@@ -485,7 +563,7 @@ const char* CoreGetToast()
 	// storage the core thread may overwrite mid-draw.
 	EnterCriticalSection(&toast_lock);
 	if (ToastExpired())
-		toast_message[0] = '\0';
+		AdvanceToastQueueLocked();
 	strncpy_s(toast_readback, sizeof(toast_readback), toast_message, _TRUNCATE);
 	LeaveCriticalSection(&toast_lock);
 	return toast_readback;
@@ -493,26 +571,38 @@ const char* CoreGetToast()
 
 bool CoreIsToastActive()
 {
-	return !ToastExpired() && toast_message[0] != '\0';
+	if (!ToastExpired() && toast_message[0] != '\0')
+		return true;
+	if (InterlockedCompareExchange(&toast_has_queued, 0, 0) != 0)
+	{
+		EnterCriticalSection(&toast_lock);
+		if (ToastExpired() || toast_message[0] == '\0')
+			AdvanceToastQueueLocked();
+		bool active = !ToastExpired() && toast_message[0] != '\0';
+		LeaveCriticalSection(&toast_lock);
+		return active;
+	}
+	return false;
 }
 
 void CoreUpdateToast()
 {
-	// Ja nao conta nada: o prazo e absoluto. So limpa o texto vencido, para que
-	// quem le toast_message direto nao encontre uma mensagem expirada.
+	// Ja nao conta nada: o prazo e absoluto. So limpa o texto vencido (ou
+	// promove o proximo item da fila), para que quem le toast_message direto
+	// nao encontre uma mensagem expirada.
 	//
-	// O teste do texto vem ANTES do lock, e isso importa. Esta funcao roda na
-	// thread do core a cada quadro, e ToastExpired() e verdadeiro quase o tempo
-	// todo - sem o teste, a thread do core pegaria toast_lock 60 vezes por
+	// O teste do texto/fila vem ANTES do lock, e isso importa. Esta funcao roda
+	// na thread do core a cada quadro, e ToastExpired() e verdadeiro quase o
+	// tempo todo - sem o teste, a thread do core pegaria toast_lock 60 vezes por
 	// segundo. E ela e justamente a thread que CoreShutdown mata a forca quando
 	// o core nao sai em 3 s: morta segurando o lock, deixaria toast_lock preso
 	// e travaria todo CoreSetToast/CoreGetToast dali em diante. Com o teste, o
 	// lock volta a ser tomado uma vez por mensagem, como na versao por quadros.
-	// A leitura de um char fora do lock e a mesma que CoreIsToastActive ja faz.
-	if (ToastExpired() && toast_message[0] != '\0')
+	if (ToastExpired() && (toast_message[0] != '\0' || InterlockedCompareExchange(&toast_has_queued, 0, 0) != 0))
 	{
 		EnterCriticalSection(&toast_lock);
-		toast_message[0] = '\0';
+		if (ToastExpired())
+			AdvanceToastQueueLocked();
 		LeaveCriticalSection(&toast_lock);
 	}
 }
@@ -1362,8 +1452,9 @@ static void SendAudioSamples(const int16_t* data, size_t frames)
 				g_audio_ctx->trim_to_frames.store(keep, std::memory_order_release);
 				SetEvent(g_audio_ctx->event);
 			}
+			// Keep local capacity bounded by actual unread ring occupancy until
+			// AudioThreadProc wakes and advances g_ring_read_pos (prevents wp lapping rp).
 			occupancy = keep;
-			capacity = RING_BUFFER_SIZE - occupancy - 1;
 		}
 	}
 
@@ -1422,8 +1513,9 @@ static void SendAudioSamples(const int16_t* data, size_t frames)
 					g_audio_ctx->trim_to_frames.store(ring_wanted, std::memory_order_release);
 					SetEvent(g_audio_ctx->event);
 				}
+				// Do not inflate capacity past real unread slots before consumer trims rp.
 				occupancy = ring_wanted;
-				capacity = RING_BUFFER_SIZE - occupancy - 1;
+				capacity = cap_now;
 			}
 
 			// The gap that just got closed was, by definition, not something
@@ -2293,6 +2385,34 @@ static bool CB_Environment(unsigned cmd, void* data)
 		return true;
 	}
 
+	case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE:
+	{
+		// Wire libretro sensor queries (accelerometer & gyroscope) to DSU UDP motion client
+		struct RetroSensorIface {
+			bool (*set_sensor_state)(unsigned port, unsigned action, unsigned rate);
+			float (*get_sensor_input)(unsigned port, unsigned id);
+		};
+		auto* iface = (RetroSensorIface*)data;
+		if (!iface) return false;
+		iface->set_sensor_state = [](unsigned, unsigned, unsigned) -> bool { return true; };
+		iface->get_sensor_input = [](unsigned port, unsigned id) -> float {
+			if (port != 0 || !MenuGetDsuEnabled()) return 0.0f;
+			DsuMotionState st{};
+			DsuClientGetMotion(&st);
+			if (!st.connected) return 0.0f;
+			switch (id) {
+			case 0: return st.accel_x; // RETRO_SENSOR_ACCELEROMETER_X
+			case 1: return st.accel_y; // RETRO_SENSOR_ACCELEROMETER_Y
+			case 2: return st.accel_z; // RETRO_SENSOR_ACCELEROMETER_Z
+			case 3: return st.gyro_pitch; // RETRO_SENSOR_GYROSCOPE_X
+			case 4: return st.gyro_yaw;   // RETRO_SENSOR_GYROSCOPE_Y
+			case 5: return st.gyro_roll;  // RETRO_SENSOR_GYROSCOPE_Z
+			default: return 0.0f;
+			}
+		};
+		return true;
+	}
+
 	case RETRO_ENVIRONMENT_GET_VARIABLE:
 	{
 		struct retro_variable* var = (struct retro_variable*)data;
@@ -2771,8 +2891,9 @@ static bool CB_Environment(unsigned cmd, void* data)
 	}
 }
 
-static double g_render_us_total = 0.0;
-static long   g_render_count = 0;
+static std::atomic<int64_t> g_render_us_total_int{ 0 };
+static std::atomic<long>    g_render_count{ 0 };
+static unsigned             g_deinterlace_prev_w = 0;
 
 static std::atomic<bool> g_net_video_hash_on{ false };
 static std::atomic<uint32_t> g_net_video_hash{ 0 };
@@ -2786,7 +2907,9 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 	// the other side without going through the saved state.
 	if (g_net_video_hash_on.load() && data && data != (const void*)(uintptr_t)-1 && width && height)
 	{
-		const size_t row_bytes = (pitch >= (size_t)width * 4 ? 4 : 2) * (size_t)width;
+		const size_t bpp = (core_pixel_format == RETRO_PIXEL_FORMAT_XRGB8888) ? 4u : 2u;
+		size_t row_bytes = bpp * (size_t)width;
+		if (pitch > 0 && row_bytes > pitch) row_bytes = pitch;
 		uint32_t h = 2166136261u;
 		for (unsigned y = 0; y < height; y++)
 		{
@@ -2810,7 +2933,9 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 		double secs = (double)(now.QuadPart - last.QuadPart) / (double)freq.QuadPart;
 		if (secs >= 1.0)
 		{
-			double avg_us = g_render_count ? (g_render_us_total / g_render_count) : 0.0;
+			long rc = g_render_count.exchange(0, std::memory_order_relaxed);
+			int64_t rus = g_render_us_total_int.exchange(0, std::memory_order_relaxed);
+			double avg_us = rc ? ((double)rus / (double)rc) : 0.0;
 			LONG wp = InterlockedCompareExchange(&g_ring_write_pos, 0, 0);
 			LONG rp = InterlockedCompareExchange(&g_ring_read_pos, 0, 0);
 			LONG occ = (wp >= rp) ? (wp - rp) : (RING_BUFFER_SIZE - rp + wp);
@@ -2821,7 +2946,6 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 				frames / secs, avg_us / 1000.0, core_target_fps, (long)occ,
 				(long)((occ + stream) * 1000 / g_output_sample_rate), (long)underruns);
 			frames = 0; last = now;
-			g_render_us_total = 0.0; g_render_count = 0;
 		}
 	}
 
@@ -2891,7 +3015,7 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 		if (!s_loaded_core_is_pcsx2 && height == 448 && width >= 512 &&
 		    width <= MAX_DEINTERLACE_WIDTH && height <= MAX_DEINTERLACE_HEIGHT)
 		{
-			if (g_deinterlace_have_prev)
+			if (g_deinterlace_have_prev && g_deinterlace_prev_w == width)
 			{
 				for (unsigned row = 0; row < height; row++)
 				{
@@ -2912,6 +3036,7 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 				}
 			}
 			memcpy(g_deinterlace_prev, dst_fb, width * height * sizeof(uint32_t));
+			g_deinterlace_prev_w = width;
 			g_deinterlace_have_prev = true;
 			g_deinterlace_field ^= 1;
 		}
@@ -6191,7 +6316,7 @@ static int ReapThreadsLeftInsideModule(HMODULE module)
 }
 static void CoreUnload()
 {
-	CoreLogPrintf(RETRO_LOG_INFO, "[CoreUnload] Inicio: is_game_loaded=%d is_core_loaded=%d", is_game_loaded, is_core_loaded);
+	CoreLogPrintf(RETRO_LOG_INFO, "[CoreUnload] Inicio: is_game_loaded=%d is_core_loaded=%d", (int)is_game_loaded.load(), (int)is_core_loaded.load());
 
 	// PPSSPP reads the game in on a loader thread of its own after
 	// retro_load_game returns. Unloaded while that thread is still working, it
@@ -6837,8 +6962,9 @@ void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, 
 			LARGE_INTEGER e, f;
 			QueryPerformanceCounter(&e);
 			QueryPerformanceFrequency(&f);
-			g_render_us_total += (double)(e.QuadPart - b.QuadPart) * 1e6 / (double)f.QuadPart;
-			g_render_count++;
+			int64_t us = (int64_t)((double)(e.QuadPart - b.QuadPart) * 1e6 / (double)f.QuadPart);
+			g_render_us_total_int.fetch_add(us, std::memory_order_relaxed);
+			g_render_count.fetch_add(1, std::memory_order_relaxed);
 		}
 	} rt{ t_begin };
 	if (!CoreIsRunning() || !dest_buffer || core_fb_width == 0 || core_fb_height == 0) return;
@@ -6947,12 +7073,28 @@ void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, 
 			int target_w = -1, target_h = -1, offset_x = -1, offset_y = -1;
 			int dest_w = -1, dest_h = -1, fbw = -1, fbh = -1;
 		};
-		static CrtLutCache lut;
-
-		bool dims_changed = (lut.target_w != target_w || lut.target_h != target_h ||
-			lut.offset_x != offset_x || lut.offset_y != offset_y ||
-			lut.dest_w != dest_w || lut.dest_h != dest_h ||
-			lut.fbw != fbw || lut.fbh != fbh);
+		// 2-slot cache so Windows' dual resolution calls (native + 640x360 OSD) never thrash!
+		static CrtLutCache lut_slots[2];
+		static int lut_next = 0;
+		CrtLutCache* lut_ptr = nullptr;
+		for (int s = 0; s < 2; s++)
+		{
+			if (lut_slots[s].target_w == target_w && lut_slots[s].target_h == target_h &&
+			    lut_slots[s].offset_x == offset_x && lut_slots[s].offset_y == offset_y &&
+			    lut_slots[s].dest_w == dest_w && lut_slots[s].dest_h == dest_h &&
+			    lut_slots[s].fbw == fbw && lut_slots[s].fbh == fbh)
+			{
+				lut_ptr = &lut_slots[s];
+				break;
+			}
+		}
+		bool dims_changed = (lut_ptr == nullptr);
+		if (!lut_ptr)
+		{
+			lut_ptr = &lut_slots[lut_next];
+			lut_next ^= 1;
+		}
+		CrtLutCache& lut = *lut_ptr;
 
 		if (dims_changed)
 		{
@@ -6998,28 +7140,9 @@ void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, 
 				}
 			};
 
-			unsigned warp_hw = std::thread::hardware_concurrency();
-			int warp_bands = (warp_hw > 1) ? (int)((warp_hw > 8) ? 8 : warp_hw) : 1;
-			if (target_h < 64) warp_bands = 1;
-
-			if (warp_bands <= 1)
-			{
-				build_band(0, target_h);
-			}
-			else
-			{
-				const int wstep = (target_h + warp_bands - 1) / warp_bands;
-				std::vector<std::thread> wpool;
-				wpool.reserve((size_t)warp_bands - 1);
-				for (int b = 1; b < warp_bands; b++)
-				{
-					const int a = b * wstep;
-					const int z = (a + wstep < target_h) ? a + wstep : target_h;
-					if (a < z) wpool.emplace_back(build_band, a, z);
-				}
-				build_band(0, (wstep < target_h) ? wstep : target_h);
-				for (auto& t : wpool) t.join();
-			}
+			KarameloRunParallelBands(target_h, [](int a, int z, void* c) {
+				(*static_cast<decltype(build_band)*>(c))(a, z);
+			}, &build_band);
 
 			lut.target_w = target_w; lut.target_h = target_h;
 			lut.offset_x = offset_x; lut.offset_y = offset_y;
@@ -7064,30 +7187,12 @@ void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, 
 			}
 		};
 
-		unsigned hw = std::thread::hardware_concurrency();
-		int bands = (hw > 1) ? (int)((hw > 8) ? 8 : hw) : 1;
-		if (target_h < 64) bands = 1;
-
-		if (bands <= 1)
-		{
-			sample_band(0, target_h);
-		}
-		else
-		{
-			const int step = (target_h + bands - 1) / bands;
-			std::vector<std::thread> pool;
-			pool.reserve((size_t)bands - 1);
-			for (int b = 1; b < bands; b++)
-			{
-				const int a = b * step;
-				const int z = (a + step < target_h) ? a + step : target_h;
-				if (a < z) pool.emplace_back(sample_band, a, z);
-			}
-			sample_band(0, (step < target_h) ? step : target_h);
-			for (auto& t : pool) t.join();
-		}
-		return;
+		KarameloRunParallelBands(target_h, [](int a, int z, void* c) {
+			(*static_cast<decltype(sample_band)*>(c))(a, z);
+		}, &sample_band);
 	}
+	else
+	{
 
 	// ---------------------------------------------------------
 	// Scaling and CRT emulation.
@@ -7412,29 +7517,10 @@ void CoreRender(uint32_t* dest_buffer, int dest_w, int dest_h, int aspect_mode, 
 		}
 	};
 
-	unsigned hw_threads = std::thread::hardware_concurrency();
-	int bands = (hw_threads > 1) ? (int)((hw_threads > 8) ? 8 : hw_threads) : 1;
-	if (target_h < 64) bands = 1;   // not worth the hand-off
-
-	if (bands <= 1)
-	{
-		render_band(0, target_h);
-	}
-	else
-	{
-		const int step = (target_h + bands - 1) / bands;
-		std::vector<std::thread> pool;
-		pool.reserve((size_t)bands - 1);
-		for (int b = 1; b < bands; b++)
-		{
-			const int a = b * step;
-			const int z = (a + step < target_h) ? a + step : target_h;
-			if (a < z) pool.emplace_back(render_band, a, z);
-		}
-		// This thread takes the first band instead of idling.
-		render_band(0, (step < target_h) ? step : target_h);
-		for (auto& t : pool) t.join();
-	}
+	KarameloRunParallelBands(target_h, [](int a, int z, void* c) {
+		(*static_cast<decltype(render_band)*>(c))(a, z);
+	}, &render_band);
+	} // end else (non-curved scaler)
 
 	// FidelityFX CAS puro em viewport
 	if (upscaler_mode == 2 && MenuGetUpscalerSharpness() > 0.0f)

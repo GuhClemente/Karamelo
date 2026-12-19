@@ -1,4 +1,5 @@
 #include "voice_chat.h"
+#include "voice_dsp.h"
 #include "core_runner.h"
 #include "menu.h"
 #include <SDL3/SDL.h>
@@ -48,29 +49,36 @@ static SOCKET              g_voice_sock = INVALID_SOCKET;
 static int                 g_voice_sock = -1;
 #endif
 
-// Adaptive NLMS filter state for echo cancellation
-static const size_t kAecTaps = 64;
-static float        g_aec_weights[kAecTaps] = { 0.0f };
-static float        g_aec_history[kAecTaps] = { 0.0f };
-static float        g_noise_floor_est = 120.0f;
-static float        g_agc_gain = 1.0f;
+// The DSP chain (echo cancel, noise suppression, voice gate, gain) lives in its
+// own library, include/voice_dsp.h, shared with the Karamelo OS audio plugin.
+// One instance at 16 kHz, used only by the voice thread (and the tests).
+static VoiceDsp*    g_dsp = nullptr;
 
-// Ring buffer of reference game audio downmixed to 16kHz mono
-static int16_t      g_ref_ring[4096] = { 0 };
+static VoiceDsp* Dsp()
+{
+	if (!g_dsp) g_dsp = voice_dsp_create(16000);
+	return g_dsp;
+}
+
+// Ring buffer of reference game audio downmixed to 16kHz mono (atomic elements: zero UB across audio/voice threads)
+static std::atomic<int16_t> g_ref_ring[4096];
 static std::atomic<uint32_t> g_ref_write_pos{ 0 };
 
 void VoiceChatInit()
 {
 	std::lock_guard<std::mutex> lk(g_voice_mutex);
-	memset(g_aec_weights, 0, sizeof(g_aec_weights));
-	memset(g_aec_history, 0, sizeof(g_aec_history));
-	g_noise_floor_est = 120.0f;
-	g_agc_gain = 1.0f;
+	voice_dsp_reset(Dsp());
 }
 
 void VoiceChatShutdown()
 {
 	VoiceChatStopP2P();
+	std::lock_guard<std::mutex> lk(g_voice_mutex);
+	if (g_dsp)
+	{
+		voice_dsp_destroy(g_dsp);
+		g_dsp = nullptr;
+	}
 }
 
 VoiceChatConfig VoiceChatGetConfig()
@@ -238,10 +246,10 @@ void VoiceChatFeedReferenceAudio(const int16_t* stereo_samples, size_t frame_cou
 	{
 		int32_t l = stereo_samples[i * 2];
 		int32_t r = stereo_samples[i * 2 + 1];
-		g_ref_ring[wp & 4095u] = (int16_t)((l + r) / 2);
+		g_ref_ring[wp & 4095u].store((int16_t)((l + r) / 2), std::memory_order_relaxed);
 		wp++;
 	}
-	g_ref_write_pos.store(wp);
+	g_ref_write_pos.store(wp, std::memory_order_release);
 }
 
 // =============================================================
@@ -254,7 +262,8 @@ bool VoiceChatProcessFrame(int16_t* pcm_inout,
                            const VoiceChatConfig& cfg,
                            float* out_vad_prob)
 {
-	if (!pcm_inout || sample_count == 0)
+	VoiceDsp* dsp = Dsp();
+	if (!pcm_inout || sample_count == 0 || !dsp)
 	{
 		if (out_vad_prob) *out_vad_prob = 0.0f;
 		return false;
@@ -266,149 +275,35 @@ bool VoiceChatProcessFrame(int16_t* pcm_inout,
 		if (out_vad_prob) *out_vad_prob = 0.0f;
 		g_local_speaking.store(false);
 		g_local_vad_prob_milli.store(0);
+		voice_dsp_reset_gate(dsp);
 		return false;
 	}
 
-	// Stage 1: adaptive NLMS echo cancellation
-	if (cfg.aec_enabled && aec_ref_mono != nullptr)
+	// The library works on 20 ms frames (320 samples at 16 kHz), which is what
+	// the voice thread reads; anything else would be a caller bug.
+	if (sample_count != (size_t)voice_dsp_frame_size(dsp))
 	{
-		const float kMu = 0.08f;
-		const float kEps = 1e-4f;
-		for (size_t n = 0; n < sample_count; ++n)
-		{
-			// Shift reference history
-			for (size_t k = kAecTaps - 1; k > 0; --k)
-				g_aec_history[k] = g_aec_history[k - 1];
-			g_aec_history[0] = (float)aec_ref_mono[n] / 32768.0f;
-
-			float echo_est = 0.0f;
-			float ref_power = kEps;
-			for (size_t k = 0; k < kAecTaps; ++k)
-			{
-				echo_est += g_aec_weights[k] * g_aec_history[k];
-				ref_power += g_aec_history[k] * g_aec_history[k];
-			}
-
-			float mic_norm = (float)pcm_inout[n] / 32768.0f;
-			float err = mic_norm - echo_est;
-
-			// Update NLMS filter weights
-			float step = (kMu * err) / ref_power;
-			for (size_t k = 0; k < kAecTaps; ++k)
-				g_aec_weights[k] += step * g_aec_history[k];
-
-			float cleaned = err * 32768.0f;
-			if (cleaned > 32767.0f) cleaned = 32767.0f;
-			if (cleaned < -32768.0f) cleaned = -32768.0f;
-			pcm_inout[n] = (int16_t)cleaned;
-		}
-	}
-
-	// Stage 2: noise suppression (strong, light or off)
-	if (cfg.denoise_engine != VOICE_DENOISE_OFF)
-	{
-		double sum_sq = 0.0;
-		for (size_t i = 0; i < sample_count; ++i)
-		{
-			double s = (double)pcm_inout[i];
-			sum_sq += s * s;
-		}
-		float frame_rms = (float)sqrt(sum_sq / (double)sample_count);
-
-		// Track background stationary noise floor
-		if (frame_rms < g_noise_floor_est)
-			g_noise_floor_est = 0.90f * g_noise_floor_est + 0.10f * frame_rms;
-		else
-			g_noise_floor_est = 0.995f * g_noise_floor_est + 0.005f * frame_rms;
-
-		if (g_noise_floor_est < 20.0f) g_noise_floor_est = 20.0f;
-		if (g_noise_floor_est > 2500.0f) g_noise_floor_est = 2500.0f;
-
-		if (cfg.denoise_engine == VOICE_DENOISE_STRONG)
-		{
-			// Strong: two-stage gate driven by the noise-floor estimate
-			float snr = frame_rms / (g_noise_floor_est + 1.0f);
-			float wiener_gain = (snr > 1.2f) ? ((snr * snr) / (snr * snr + 1.5f)) : 0.08f;
-			float prev = 0.0f;
-			for (size_t i = 0; i < sample_count; ++i)
-			{
-				float x = (float)pcm_inout[i];
-				// De-click & preserve vocal formant band (300Hz-3400Hz)
-				float lp = 0.78f * x + 0.22f * prev;
-				prev = x;
-				float out = lp * wiener_gain;
-				if (out > 32767.0f) out = 32767.0f;
-				if (out < -32768.0f) out = -32768.0f;
-				pcm_inout[i] = (int16_t)out;
-			}
-		}
-		else if (cfg.denoise_engine == VOICE_DENOISE_LIGHT)
-		{
-			// Light: simple envelope suppression
-			float ratio = frame_rms / (g_noise_floor_est + 1.0f);
-			float gain = (ratio > 1.5f) ? 1.0f : (ratio * 0.25f);
-			for (size_t i = 0; i < sample_count; ++i)
-			{
-				float out = (float)pcm_inout[i] * gain;
-				pcm_inout[i] = (int16_t)std::clamp(out, -32768.0f, 32767.0f);
-			}
-		}
-	}
-
-	// Stage 3: energy-based voice detection and gate
-	double post_sq = 0.0;
-	int zero_crossings = 0;
-	for (size_t i = 0; i < sample_count; ++i)
-	{
-		double s = (double)pcm_inout[i];
-		post_sq += s * s;
-		if (i > 0 && ((pcm_inout[i - 1] >= 0 && pcm_inout[i] < 0) || (pcm_inout[i - 1] < 0 && pcm_inout[i] >= 0)))
-			zero_crossings++;
-	}
-	float post_rms = (float)sqrt(post_sq / (double)sample_count);
-	float zcr = (float)zero_crossings / (float)sample_count;
-
-	// Human speech sits in voiced ZCR range (0.02..0.38) with energy above noise floor
-	float energy_score = std::clamp((post_rms - 180.0f) / 1400.0f, 0.0f, 1.0f);
-	float zcr_weight = (zcr >= 0.01f && zcr <= 0.45f) ? 1.0f : 0.4f;
-	float vad_prob = std::clamp(energy_score * zcr_weight, 0.0f, 1.0f);
-
-	float threshold = 0.35f;
-	if (cfg.vad_sensitivity == VOICE_VAD_LOW)    threshold = 0.55f;
-	if (cfg.vad_sensitivity == VOICE_VAD_MEDIUM) threshold = 0.35f;
-	if (cfg.vad_sensitivity == VOICE_VAD_HIGH)   threshold = 0.18f;
-
-	bool is_voice = !cfg.vad_enabled || (vad_prob >= threshold);
-	if (out_vad_prob) *out_vad_prob = vad_prob;
-	g_local_vad_prob_milli.store((int)(vad_prob * 1000.0f));
-	g_local_speaking.store(is_voice);
-
-	if (cfg.vad_enabled && !is_voice)
-	{
-		// Smoothly gate non-speech silence/breathing
-		for (size_t i = 0; i < sample_count; ++i)
-			pcm_inout[i] = 0;
+		if (out_vad_prob) *out_vad_prob = 0.0f;
 		return false;
 	}
 
-	// Stage 4: automatic gain and soft limiter
-	if (cfg.agc_enabled && post_rms > 80.0f)
-	{
-		const float kTargetRms = 4200.0f; // ~ -18 dBFS
-		float desired_gain = std::clamp(kTargetRms / post_rms, 0.5f, 6.0f);
-		g_agc_gain = 0.85f * g_agc_gain + 0.15f * desired_gain;
+	VoiceDspConfig dc;
+	dc.denoise = cfg.denoise_engine == VOICE_DENOISE_STRONG ? VOICE_DSP_DENOISE_STRONG
+	           : cfg.denoise_engine == VOICE_DENOISE_LIGHT  ? VOICE_DSP_DENOISE_LIGHT
+	                                                        : VOICE_DSP_DENOISE_OFF;
+	dc.vad_enabled = cfg.vad_enabled ? 1 : 0;
+	dc.vad_sensitivity = cfg.vad_sensitivity == VOICE_VAD_LOW  ? VOICE_DSP_VAD_LOW
+	                   : cfg.vad_sensitivity == VOICE_VAD_HIGH ? VOICE_DSP_VAD_HIGH
+	                                                           : VOICE_DSP_VAD_MEDIUM;
+	dc.aec_enabled = cfg.aec_enabled ? 1 : 0;
+	dc.agc_enabled = cfg.agc_enabled ? 1 : 0;
 
-		for (size_t i = 0; i < sample_count; ++i)
-		{
-			float v = (float)pcm_inout[i] * g_agc_gain;
-			// Soft knee limiter near full-scale
-			if (v > 28000.0f) v = 28000.0f + (v - 28000.0f) * 0.2f;
-			if (v < -28000.0f) v = -28000.0f + (v + 28000.0f) * 0.2f;
-			pcm_inout[i] = (int16_t)std::clamp(v, -32768.0f, 32767.0f);
-		}
-	}
-
-	return true;
+	float prob = 0.0f;
+	const bool voice = voice_dsp_process_frame_s16(dsp, pcm_inout, aec_ref_mono, &dc, &prob) != 0;
+	if (out_vad_prob) *out_vad_prob = prob;
+	g_local_vad_prob_milli.store((int)(prob * 1000.0f));
+	g_local_speaking.store(voice_dsp_last_voice(dsp) != 0);
+	return voice;
 }
 
 // =============================================================
@@ -508,9 +403,9 @@ static const size_t kVoiceFrameSamples = 320; // 20 ms at 16 kHz mono
 // Latest game audio, for the echo canceller to subtract from the microphone.
 static void CopyRecentReference(int16_t* out, size_t count)
 {
-	uint32_t wp = g_ref_write_pos.load();
+	uint32_t wp = g_ref_write_pos.load(std::memory_order_acquire);
 	for (size_t i = 0; i < count; ++i)
-		out[i] = g_ref_ring[(wp - (uint32_t)count + (uint32_t)i) & 4095u];
+		out[i] = g_ref_ring[(wp - (uint32_t)count + (uint32_t)i) & 4095u].load(std::memory_order_relaxed);
 }
 
 static std::atomic<unsigned> g_count_mic{ 0 }, g_count_sent{ 0 }, g_count_received{ 0 };

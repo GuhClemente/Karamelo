@@ -85,4 +85,12 @@ TEST_CASE(ArchiveResolveCoreIntelligentRouting)
 	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/OpenBOR/game.pak", "roms/OpenBOR"), "cores/anybor.dll");
 	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/OpenBOR/game.bor", "roms/OpenBOR"), "cores/anybor.dll");
 	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/OpenBOR/mod.zip", "roms/OpenBOR"), "cores/anybor.dll");
+
+	// 6. Audit regression checks: SNES .bin vs NES, PC98/FMTowns .bin/.dsk, Genesis .smd, NeoGeoPocket vs NeoGeo
+	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/SNES/game.bin", "roms/SNES"), "cores/snes.dll");
+	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/NES/game.bin", "roms/NES"), "cores/nes.dll");
+	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/PC98/game.dsk", "roms/PC98"), "cores/pc98.dll");
+	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/FMTowns/game.bin", "roms/FMTowns"), "cores/fmtowns.dll");
+	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/Genesis/sonic.smd", "roms/Genesis"), "cores/genesis.dll");
+	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/NeoGeoPocket/snk.zip", "roms/NeoGeoPocket"), "cores/ngp.dll");
 }

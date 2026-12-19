@@ -644,14 +644,16 @@ void HwContextDestroy()
 	}
 	if (HwMakeCurrentForTeardown())
 	{
-		if (g_fbo && p_glDeleteFramebuffers) { p_glDeleteFramebuffers(1, &g_fbo); g_fbo = 0; }
-		if (g_depth_rb && p_glDeleteRenderbuffers) { p_glDeleteRenderbuffers(1, &g_depth_rb); g_depth_rb = 0; }
-		if (g_color_tex) { glDeleteTextures(1, &g_color_tex); g_color_tex = 0; }
+		if (g_fbo && p_glDeleteFramebuffers) { p_glDeleteFramebuffers(1, &g_fbo); }
+		if (g_depth_rb && p_glDeleteRenderbuffers) { p_glDeleteRenderbuffers(1, &g_depth_rb); }
+		if (g_color_tex) { glDeleteTextures(1, &g_color_tex); }
 		if (g_down_fbo && p_glDeleteFramebuffers) { p_glDeleteFramebuffers(1, &g_down_fbo); }
 		if (g_down_tex) { glDeleteTextures(1, &g_down_tex); }
-		g_surface_w = 0;
-		g_surface_h = 0;
 	}
+	// Always clear GL object IDs even when HwMakeCurrentForTeardown() failed so a
+	// subsequent load never reuses stale FBO handles from a dead/lost context.
+	g_fbo = 0; g_depth_rb = 0; g_color_tex = 0;
+	g_surface_w = 0; g_surface_h = 0;
 	g_down_fbo = 0; g_down_tex = 0; g_down_w = 0; g_down_h = 0;
 	g_context_live = false;
 	g_reset_redeliver = false;
@@ -680,17 +682,19 @@ bool HwReadPixels(uint32_t* dest, unsigned width, unsigned height)
 	// Unbound for our read and put back after, so the core's state is as it
 	// left it.
 	typedef void (APIENTRY *KmGlBindBuffer)(GLenum target, GLuint buffer);
-	static KmGlBindBuffer s_bind_buffer = (KmGlBindBuffer)GlProc("glBindBuffer");
+	KmGlBindBuffer bind_buffer = (KmGlBindBuffer)GlProc("glBindBuffer");
 	GLint pack_pbo = 0;
 	glGetIntegerv(0x88ED /* GL_PIXEL_PACK_BUFFER_BINDING */, &pack_pbo);
-	if (pack_pbo && s_bind_buffer) s_bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
+	if (pack_pbo && bind_buffer) bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, 0);
 
 	glPixelStorei(GL_PACK_ALIGNMENT, 4);
 	glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+	glPixelStorei(GL_PACK_SKIP_ROWS, 0);
+	glPixelStorei(GL_PACK_SKIP_PIXELS, 0);
 	glReadPixels(0, 0, (GLsizei)width, (GLsizei)height,
 		GL_BGRA_EXT, GL_UNSIGNED_BYTE, dest);
 
-	if (pack_pbo && s_bind_buffer) s_bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, (GLuint)pack_pbo);
+	if (pack_pbo && bind_buffer) bind_buffer(0x88EB /* GL_PIXEL_PACK_BUFFER */, (GLuint)pack_pbo);
 
 	// Diagnostics for a core whose frames come back black: whether it asks
 	// for our framebuffer at all, and any GL error left pending.
@@ -738,9 +742,11 @@ bool HwReadPixelsScaled(uint32_t* dest, unsigned src_w, unsigned src_h, unsigned
 	if (!g_gl_ready || !g_fbo || !dest || !dst_w || !dst_h) return false;
 	if (!HwMakeCurrent()) return false;
 	typedef void (APIENTRY *KmGlBlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum);
-	static KmGlBlitFramebuffer s_blit = (KmGlBlitFramebuffer)GlProc("glBlitFramebuffer");
-	if (!s_blit) return false;
+	KmGlBlitFramebuffer blit_fn = (KmGlBlitFramebuffer)GlProc("glBlitFramebuffer");
+	if (!blit_fn) return false;
 
+	GLint prev_tex = 0;
+	glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
 	if (!g_down_fbo || g_down_w != dst_w || g_down_h != dst_h)
 	{
 		if (g_down_fbo) { p_glDeleteFramebuffers(1, &g_down_fbo); g_down_fbo = 0; }
@@ -753,14 +759,27 @@ bool HwReadPixelsScaled(uint32_t* dest, unsigned src_w, unsigned src_h, unsigned
 		p_glGenFramebuffers(1, &g_down_fbo);
 		p_glBindFramebuffer(GL_FRAMEBUFFER, g_down_fbo);
 		p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_down_tex, 0);
+		glBindTexture(GL_TEXTURE_2D, (GLuint)prev_tex);
+		if (p_glCheckFramebufferStatus && p_glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		{
+			p_glDeleteFramebuffers(1, &g_down_fbo); g_down_fbo = 0;
+			glDeleteTextures(1, &g_down_tex); g_down_tex = 0;
+			return false;
+		}
 		g_down_w = dst_w;
 		g_down_h = dst_h;
 		HwLog("reducao na GPU: %ux%u -> %ux%u (imagem inteira, sem corte)", src_w, src_h, dst_w, dst_h);
 	}
 
+	// glBlitFramebuffer is clipped by GL_SCISSOR_TEST — disable temporarily and restore
+	GLboolean scissor_was_on = glIsEnabled(GL_SCISSOR_TEST);
+	if (scissor_was_on) glDisable(GL_SCISSOR_TEST);
+
 	p_glBindFramebuffer(0x8CA8 /* GL_READ_FRAMEBUFFER */, g_fbo);
 	p_glBindFramebuffer(0x8CA9 /* GL_DRAW_FRAMEBUFFER */, g_down_fbo);
-	s_blit(0, 0, (GLint)src_w, (GLint)src_h, 0, 0, (GLint)dst_w, (GLint)dst_h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	blit_fn(0, 0, (GLint)src_w, (GLint)src_h, 0, 0, (GLint)dst_w, (GLint)dst_h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+	if (scissor_was_on) glEnable(GL_SCISSOR_TEST);
 
 	// Read the scaled copy through the normal path, which reads g_fbo: swap
 	// it in for the read, then put the core's framebuffer back.

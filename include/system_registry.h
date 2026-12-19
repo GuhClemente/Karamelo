@@ -19,13 +19,13 @@ struct SystemDef {
 // Canonical list of all 38 systems (37 emulated consoles/computers + PC Ports).
 // Single source of truth for menu.cpp, web_admin.cpp, and tests.
 inline constexpr SystemDef kSystemRegistry[] = {
-  { 117, "Arcade",        "Arcade",                 "roms/Arcade",        "Arcade",        "MAME 0.289 / 2003 / 2010", "Arcade e Ports" },
+  { 117, "Arcade",        "Arcade",                 "roms/Arcade",        "Arcade",        "FBNeo / MAME / SM2-EMU / Hikaru", "Arcade e Ports" },
   { 101, "Atari2600",     "Atari 2600",             "roms/Atari2600",     "Atari2600",     "Stella",                "Consoles" },
   { 129, "Atari5200",     "Atari 5200",             "roms/Atari5200",     "Atari5200",     "Atari800",              "Consoles" },
   { 130, "Atari7800",     "Atari 7800",             "roms/Atari7800",     "Atari7800",     "ProSystem",             "Consoles" },
   { 128, "Jaguar",        "Atari Jaguar",           "roms/Jaguar",        "Jaguar",        "Virtual Jaguar",        "Consoles" },
   { 134, "Lynx",          "Atari Lynx",             "roms/Lynx",          "Lynx",          "Handy",                 "Portateis" },
-  { 131, "ColecoVision",  "ColecoVision",           "roms/ColecoVision",  "ColecoVision",  "(nao identificado)",    "Consoles" },
+  { 131, "ColecoVision",  "ColecoVision",           "roms/ColecoVision",  "ColecoVision",  "Gearcoleco",            "Consoles" },
   { 124, "C64",           "Commodore 64",           "roms/C64",           "C64",           "VICE",                  "Computadores" },
   { 123, "Amiga",         "Commodore Amiga",        "roms/Amiga",         "Amiga",         "PUAE",                  "Computadores" },
   { 112, "Dreamcast",     "Dreamcast",              "roms/Dreamcast",     "Dreamcast",     "Flycast",               "Consoles" },
@@ -53,7 +53,7 @@ inline constexpr SystemDef kSystemRegistry[] = {
   { 140, "Ports",         "Ports & Recomp",         "ports",              "ports",         "Ports nativos",         "Arcade e Ports" },
   { 110, "Saturn",        "Saturn",                 "roms/Saturn",        "Saturn",        "Beetle Saturn",         "Consoles" },
   { 126, "32X",           "Sega 32X",               "roms/32X",           "32X",           "PicoDrive",             "Consoles" },
-  { 109, "SNES",          "Super Nintendo (SNES)",   "roms/SNES",          "SNES",          "bsnes",                 "Consoles" },
+  { 109, "SNES",          "Super Nintendo (SNES)",   "roms/SNES",          "SNES",          "Snes9x",                "Consoles" },
   { 111, "TurboGrafx16",  "TurboGrafx 16 / PCE",    "roms/TurboGrafx16",  "PCEngine",      "Beetle PCE",            "Consoles" },
   { 133, "WonderSwan",    "WonderSwan",             "roms/WonderSwan",    "WonderSwan",    "Beetle WonderSwan",     "Portateis" },
   { 125, "ZXSpectrum",    "ZX Spectrum",            "roms/ZXSpectrum",    "ZXSpectrum",    "Fuse",                  "Computadores" }
@@ -222,12 +222,16 @@ inline bool IsValidRomEntry(const std::filesystem::directory_entry& entry, bool 
     // Canonical extension list supported by all Karamelo cores
     static const char* const kExts[] = {
       ".sfc", ".smc", ".nes", ".fds", ".md", ".gen", ".smd", ".bin", ".32x",
-      ".sms", ".gg", ".gba", ".gb", ".gbc", ".z64", ".n64", ".v64", ".nds",
-      ".3ds", ".cci", ".cxi", ".gcm", ".rvz", ".iso", ".chd", ".cue", ".pbp",
-      ".cso", ".zip", ".7z", ".rar", ".pce", ".rom", ".img", ".col", ".lnx",
-      ".j64", ".jag", ".ws", ".wsc", ".ngp", ".ngc", ".mx1", ".mx2", ".dsk",
-      ".adf", ".d64", ".prg", ".tap", ".tzx", ".z80", ".sna", ".hdi", ".fdi",
-      ".d88", ".mec", ".nvm", ".wav", ".dosz", ".m3u", ".gdi",
+      ".sms", ".gg", ".sg", ".gba", ".gb", ".gbc", ".z64", ".n64", ".v64", ".nds",
+      ".3ds", ".cci", ".cxi", ".cia", ".gcm", ".rvz", ".wbfs", ".iso", ".chd",
+      ".cue", ".pbp", ".cso", ".cdi", ".zip", ".7z", ".rar", ".pce", ".sgx",
+      ".neo", ".rom", ".img", ".col", ".lnx", ".j64", ".jag", ".ws", ".wsc",
+      ".ngp", ".ngc", ".mx1", ".mx2", ".dsk", ".cas", ".adf", ".hdf", ".lha",
+      ".d64", ".t64", ".prg", ".crt", ".tap", ".tzx", ".z80", ".sna",
+      ".hdi", ".fdi", ".fdd", ".d88", ".88d", ".d98", ".98d", ".2hd", ".tfd",
+      ".nfd", ".dup", ".cmd", ".nhd", ".thd", ".hdm", ".xdf", ".hdd",
+      ".d77", ".h0", ".h1", ".h2", ".h3", ".h4", ".h5", ".h6",
+      ".pcfx", ".pak", ".bor", ".mec", ".nvm", ".dosz", ".m3u", ".gdi",
       ".toc", ".a52", ".a26", ".a78"
     };
     for (const char* a : kExts) {

@@ -74,7 +74,7 @@ Leia de lá. Valores em 09/09/2026:
 | `APP_SYSTEM_COUNT` | 37 | "37 sistemas" |
 | `APP_CORE_ENGINES` | 42 | "42 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
 | `APP_CORE_FILES` | 43 | **não publique** — é contagem de arquivos, não de emuladores |
-| `APP_VERSION` | 0.989 | prefira ler do `version.json` (seção 3) |
+| `APP_VERSION` | 0.990 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
 porque `n64_parallel.dll` e `n64.dll` são o mesmo arquivo sob dois nomes.
@@ -3166,3 +3166,41 @@ Novidades para o jogador:
 
 Não anuncie: as flags `--min-fps`, `--max-underruns`, `-RunSeconds`, `-MinFps`, `-MaxUnderruns` e `-VerifyOrientation` no `--core-selftest` e `stress_cores.ps1` são ferramentas internas de teste.
 
+---
+
+## 82. Adição de 18/12/2026 — Parasite Eve e Parasite Eve II HD Remaster
+
+### Parasite Eve
+
+- **Parasite Eve** (PlayStation, 1998) — código em [khasinski/parasite-eve-pc](https://github.com/khasinski/parasite-eve-pc) — 🪟🐧🍎.
+- Port nativo para PC feito a partir da decompilação do jogo original, sobre o PsyZ. **Não é emulação.** O projeto ainda não escolheu uma licença de código aberto: não diga que é GPL nem open source.
+- Usa os discos do próprio jogador: **norte-americano** (.cue/.bin ou .chd) ou **japonês**. Dados do jogo não acompanham. Qualquer um dos dois discos abre o jogo; ele pede o outro pelo nome, e o Disco 2 pode ser adicionado depois em **Escape > Discos**.
+- Destaques: resolução interna até 8x, widescreen onde o cenário original permite, 60 Hz interpolado opcional, pacote opcional de cenários em HD, mods e pacotes de idioma da comunidade.
+- Windows, Linux (x86_64 e ARM64) e macOS Apple Silicon. O build de Windows ainda é marcado **experimental** pelo próprio projeto, e o port todo está em **beta** (0.17.3).
+- **Traduções de fãs funcionam**: o port não confere o hash do disco, então um disco americano traduzido abre com o próprio texto. Testado com a tradução **PT-BR** (tvtoon e lion, PO.B.R.E.): menus, vídeos e diálogos em português. Não divulgue isso para o Parasite Eve II HD Remaster: ele só aceita os discos originais.
+- Na primeira vez, o próprio jogo mostra um assistente que pede os discos; depois o Karamelo abre direto.
+- O Karamelo baixa só o jogo: o Save Editor e o Translator que vêm na mesma release ficam de fora.
+
+### Parasite Eve II HD Remaster
+
+- **Parasite Eve II HD Remaster** (PlayStation, 2000) — projeto em [faligame/Parasite-Eve-2-HD-Remaster](https://github.com/faligame/Parasite-Eve-2-HD-Remaster) — 🪟🐧🍎.
+- Recompilação estática do jogo original para PC, com cenários pré-renderizados em alta resolução, geometria estável (PGXP), widescreen opcional, salvar em qualquer lugar e os dois discos jogados como um só. **Não é emulação.** O projeto publica só os executáveis, sem código-fonte e sem licença declarada: não diga que é open source.
+- Precisa dos **dois discos norte-americanos** do jogador (.cue/.bin, .chd ou .iso de 2352 bytes); os japoneses são opcionais, para jogar em japonês. Na primeira vez, o Karamelo abre o instalador do próprio projeto, que confere os discos, copia-os para a pasta do jogo e oferece o pack HD (opcional). Depois é só clicar em **JOGAR**.
+- Windows, Linux x86_64 e macOS (Universal). Primeira versão pública (0.1.0).
+
+Total: **117 ports — 117 Windows 🪟, 75 Linux 🐧, 54 macOS 🍎** (era 115). Contagens: **37 sistemas, 42 motores**.
+
+---
+
+## 83. Versão 0.990
+
+**Estado**: preparada no código em 19/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.990`).
+Contagens: **37 sistemas, 42 motores; 117 ports — 117 Windows 🪟, 75 Linux 🐧, 54 macOS 🍎**.
+
+Novidades para o jogador:
+
+- **Chat de voz do Netplay mais limpo e sem cortes**: o modo de redução de ruído `Forte` agora usa filtro passa-alta Butterworth de 2ª ordem (~100 Hz, 12 dB/oitava), filtro IIR real de suavização de chiado, AGC com *hold* em silêncio (zero bombeamento de ruído), limitador suave em `tanh` e *hangover* de 240 ms com *fade-in*/*fade-out* suaves.
+- **Parasite Eve e Parasite Eve II HD Remaster**: adicionados ao catálogo de PC Ports & Recompilados (ver seção 82).
+- **Renderização e filtros mais fluidos**: pool persistente de threads e buffers reutilizáveis no FSR1/CAS/CRT (eliminando criação de threads e alocações por quadro), LUTs pré-computadas para Sony PVM e GBC Correct, CRT Curvado agora compatível com Correção de Daltonismo/LUTs e CAS, e Giroscópio DSU UDP conectado à interface de sensores Libretro.
+- **Notificações HUD em fila e versão ao iniciar**: ao abrir o Karamelo, o toast exibe a versão ativa (`Karamelo v0.990`) por ~3 segundos e enfileira automaticamente avisos assíncronos (RetroAchievements, Nuvem, controles e conquistas múltiplas) para nenhum aviso atropelar o outro.
+- **Endurecimento de segurança e estabilidade**: proteção contra *symlink Zip Slip* na extração de arquivos, validação estrita de headers/sessão/CSRF no Web Studio LAN, HTTPS estrito sem downgrade em nuvem/conquistas/atualizador, atualização automática compatível de `0.989` para `0.990` e correções de estabilidade em Vulkan/D3D11/OpenGL, Netplay e menu OSD.
