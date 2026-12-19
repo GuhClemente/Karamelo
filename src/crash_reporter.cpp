@@ -25,6 +25,7 @@
 #include <signal.h>
 #include <unistd.h>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #if defined(__APPLE__) || defined(__linux__)
 #include <execinfo.h>

@@ -654,8 +654,6 @@ static int RunHiddenCommandCaptureOutput(const std::vector<std::string>& argv, u
 	if (rc != 0) { close(pipefd[0]); return -1; }
 
 	char buf[4096];
-	ssize_t n;
-	while ((n = read(pipefd[0], buf, sizeof(buf))) > 0)
 	// Non-blocking poll loop with monotonic deadline so a stalled extractor
 	// cannot hang read() past timeout_ms and EINTR never truncates output.
 	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);

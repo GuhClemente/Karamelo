@@ -680,10 +680,17 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 		{
 			fchmod(fd, 0600);
 			std::string line = std::string("header = \"Authorization: Bearer ") + gh_token + "\"\n";
-			(void)write(fd, line.data(), line.size());
+			ssize_t w = write(fd, line.data(), line.size());
 			close(fd);
-			hdr_cfg = tmpl;
-			cmd += "-K " + ShellQuote(hdr_cfg) + " ";
+			if (w == (ssize_t)line.size())
+			{
+				hdr_cfg = tmpl;
+				cmd += "-K " + ShellQuote(hdr_cfg) + " ";
+			}
+			else
+			{
+				unlink(tmpl);
+			}
 		}
 	}
 	cmd += "-- " + ShellQuote(url) + " 2>/dev/null";
