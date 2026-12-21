@@ -58,6 +58,7 @@ declare -A CORES_MAP=(
     ["dosbox_pure.so"]="dosbox_pure_libretro.so.zip"
     ["pc98.so"]="np2kai_libretro.so.zip"
     ["fmtowns.so"]="geartowns_libretro.so.zip"
+    ["zeebo.so"]="https://github.com/ZeebxTeam/zeebx-emu/releases/latest/download/zeebx_libretro-linux-x86_64.zip"
 )
 
 echo "====================================================================="
@@ -65,7 +66,14 @@ echo "  Baixando cores nativos Linux para Karamelo (.so)"
 echo "====================================================================="
 
 for target in "${!CORES_MAP[@]}"; do
-    zip_name="${CORES_MAP[$target]}"
+    zip_spec="${CORES_MAP[$target]}"
+    if [[ "$zip_spec" == http://* || "$zip_spec" == https://* ]]; then
+        dl_url="$zip_spec"
+        zip_name="$(basename "$zip_spec")"
+    else
+        dl_url="$BASE_URL/$zip_spec"
+        zip_name="$zip_spec"
+    fi
     if [ -f "cores/$target" ] && [ -f "app/cores/$target" ]; then
         echo "  [OK] $target ja instalado."
         continue
@@ -73,7 +81,7 @@ for target in "${!CORES_MAP[@]}"; do
 
     echo "  -> Baixando $target ($zip_name)..."
     cd /tmp/karamelo_cores_dl
-    if curl -s -f -O "$BASE_URL/$zip_name"; then
+    if curl -sL -f -o "$zip_name" "$dl_url"; then
         unzip -q -o "$zip_name"
         extracted_so=$(unzip -l "$zip_name" | awk '{print $4}' | grep '\.so$' | head -n 1)
         if [ -n "$extracted_so" ] && [ -f "$extracted_so" ]; then
@@ -81,9 +89,9 @@ for target in "${!CORES_MAP[@]}"; do
             cp "$extracted_so" "$SCRIPT_DIR/app/cores/$target"
             echo "     [SUCESSO] $target instalado ($(stat -c%s "$extracted_so") bytes)"
         fi
-        rm -f "$zip_name"
+        rm -f "$zip_name" "$extracted_so"
     else
-        echo "     [AVISO] Nao foi possivel baixar $zip_name de $BASE_URL"
+        echo "     [AVISO] Nao foi possivel baixar $zip_name de $dl_url"
     fi
     cd "$SCRIPT_DIR"
 done

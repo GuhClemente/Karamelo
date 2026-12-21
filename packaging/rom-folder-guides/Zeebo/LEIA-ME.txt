@@ -1,0 +1,26 @@
+==========================================================================
+ Zeebo (TecToy) - Zeebx
+==========================================================================
+
+Core usado: cores/zeebo.dll (Windows) | cores/zeebo.so (Linux) | cores/zeebo.dylib (macOS)
+
+Formatos aceitos nesta pasta:
+  .zip ou .7z (formato recomendado, aberto direto pelo core sem extrair),
+  ou .mod (acompanhado do .mif e recursos do jogo na mesma pasta).
+
+BIOS / firmware:
+  Nenhuma BIOS necessaria! O motor Zeebx reimplementa o ambiente Qualcomm
+  BREW 4.0.2 em HLE.
+  Opcional (MIDI com banco de amostras): coloque um SoundFont (.sf2) em
+  app/bios/zeebx/aparelho/soundfonts/ se desejar substituir a wavetable padrao.
+
+Controles especiais & Z-Wheel:
+  - No menu OSD em jogo (F12 / Guide), voce pode alternar "Controle Zeebo"
+    entre Padrao, Z-Pad e Boomerang (Gyro via DSU UDP).
+  - Quando os jogos ficam juntos em roms/Zeebo/, o menu Z-Wheel do console
+    lista automaticamente toda a sua colecao instalada nesta pasta.
+
+--------------------------------------------------------------------------
+Referencia completa de BIOS de todos os sistemas:
+  app/bios/BIOS_NECESSARIOS.txt
+==========================================================================

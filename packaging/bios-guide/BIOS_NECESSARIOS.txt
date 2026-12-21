@@ -253,9 +253,11 @@ OPCIONAL - a maioria dos jogos funciona sem, so amplia compatibilidade
 NAO PRECISA DE BIOS NENHUMA (nada a fazer)
 --------------------------------------------------------------------------
 32X, Atari 2600, Nintendo 64 (todos os 3 cores: Gopher64/ParaLLEl/
-Mupen64Plus-Next), DOSBox Pure, Jaguar, Neo Geo Pocket, WonderSwan,
-Genesis/Mega Drive (cartucho), NES, SNES, Game Boy/Color, Game Boy Advance,
-MAME 2003/2010 (sem BIOS fixa de sistema - depende do romset de cada jogo).
+Mupen64Plus-Next), DOSBox Pure, Jaguar, Neo Geo Pocket, WonderSwan, Zeebo
+(Zeebx - HLE Qualcomm BREW 4.0.2; SoundFont .sf2 opcional em
+app/bios/zeebx/aparelho/soundfonts/), Genesis/Mega Drive (cartucho), NES,
+SNES, Game Boy/Color, Game Boy Advance, MAME 2003/2010 (sem BIOS fixa de
+sistema - depende do romset de cada jogo).
 
 [GameCube] cores/gamecube.dll (Dolphin)
   Status: PRESENTE - pacote de dados completo do Dolphin

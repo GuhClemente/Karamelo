@@ -1,10 +1,10 @@
 # Motores de emulação — lista para publicação
 
-Número a publicar: **42 motores** em **37 sistemas**.
+Número a publicar: **43 motores** em **38 sistemas**.
 
 Conferido por hash de cada `.dll` em `cores/`, não pelo nome do
-arquivo. São 43 arquivos e 42 conteúdos distintos — `n64_parallel.dll` é cópia
-byte a byte de `n64.dll`, então contam como um. Publicar 43 seria contar o
+arquivo. São 44 arquivos e 43 conteúdos distintos — `n64_parallel.dll` é cópia
+byte a byte de `n64.dll`, então contam como um. Publicar 44 seria contar o
 mesmo emulador duas vezes.
 
 A fonte de verdade dos números continua sendo `include/app_info.h`
@@ -89,6 +89,7 @@ A fonte de verdade dos números continua sendo `include/app_info.h`
 |---|---|
 | Opera | Panasonic 3DO |
 | Bandai WonderSwan (Beetle) | WonderSwan / Color |
+| Zeebx | TecToy Zeebo |
 | *(não identificado)* | ColecoVision |
 
 ## Arcade
@@ -138,4 +139,4 @@ Com base na auditoria do Batocera 44 (*Malachite*), os seguintes motores estão 
 2. **SM2-EMU** (`cores/sm2.*`): Motor C++ moderno com backend Vulkan e OpenGL para arcades 3D Sega Model 1 e Model 2 (revisões 2A, 2B, 2C).
 3. **Odin** (Sega Hikaru / Gaelco 3D): Código já presente em `third_party/odin` (`cores/hikaru.dll`), com refinamento planejado para calibração de controles analógicos do NASCAR Arcade (`sgnascar.zip`).
 
-*Nota de Governança*: Até a homologação oficial e empacotamento destes cores nas releases públicas, o valor canônico de motores ativos permanece estritamente fixado em **42 motores em 37 sistemas** (conforme definido em `include/app_info.h`). Detalhes adicionais no [ROADMAP.md](ROADMAP.md) e em [AUDITORIA_BATOCERA_44_E_OPORTUNIDADES.md](AUDITORIA_BATOCERA_44_E_OPORTUNIDADES.md).
+*Nota de Governança*: Até a homologação oficial e empacotamento destes cores nas releases públicas, o valor canônico de motores ativos permanece estritamente fixado em **43 motores em 38 sistemas** (conforme definido em `include/app_info.h`). Detalhes adicionais no [ROADMAP.md](ROADMAP.md) e em [AUDITORIA_BATOCERA_44_E_OPORTUNIDADES.md](AUDITORIA_BATOCERA_44_E_OPORTUNIDADES.md).

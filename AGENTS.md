@@ -23,7 +23,7 @@ Este documento é o guia de referência operacional e arquitetural para agentes 
 ## 2. Regras de Ouro (Invioláveis)
 
 1. **Fontes Únicas da Verdade (Não Invente Números)**:
-   - Contagem de Sistemas e Motores: Leia SEMPRE de `include/app_info.h` (`APP_SYSTEM_COUNT = 37`, `APP_CORE_ENGINES = 42`). Nunca use `APP_CORE_FILES` (43) pois conta duplicata técnica de N64.
+   - Contagem de Sistemas e Motores: Leia SEMPRE de `include/app_info.h` (`APP_SYSTEM_COUNT = 38`, `APP_CORE_ENGINES = 43`). Nunca use `APP_CORE_FILES` (44) pois conta duplicata técnica de N64.
    - Contagem e Compatibilidade de Ports: Leia SEMPRE de `data/ports.json` (o catalogo; ver `docs/PORTS_CATALOG.md`) e do `CREDITS.md` (117 ports totais: 117 Windows 🪟, 75 Linux 🐧, 54 macOS 🍎). The Darkness (Xbox 360), Skate 3, Burnout 3: Takedown, Mario Kart Wii, Super Hang-On Ultimate, Zelda 64: Recompiled, Ghostship e ProjectCane estão no catálogo com `hidden: true` — fora do menu, do site e de toda contagem (motivo no `CREDITS.md`, "Fora do menu").
    - Guia de BIOS: A fonte canônica é `packaging/bios-guide/BIOS_NECESSARIOS.txt`.
 2. **Higiene de Repositório**:
@@ -65,7 +65,7 @@ src/
 - **Testar Ports**: `./app/Karamelo --list-ports` (Lista todos os ports compatíveis com macOS).
 - **Empacotar**: `./package_macos.sh` (Gera `dist/Karamelo_v<versão>_macOS_arm64.tar.gz` e `dist/Karamelo_mac`).
 - **Deploy**: `./deploy_macos.sh` (Gera artefatos, atualiza `dist/version.json` e envia via SCP para `187.127.59.127:/data/downloads/`).
-- **Baixar Cores**: `./download_cores_macos.sh` (Baixa os 43 cores `.dylib` ARM64 para `app/cores/`, correspondentes aos 42 motores mais o alias `n64_parallel`).
+- **Baixar Cores**: `./download_cores_macos.sh` (Baixa os 44 cores `.dylib` ARM64 para `app/cores/`, correspondentes aos 43 motores mais o alias `n64_parallel`).
 
 ### Linux (x86_64)
 - **Compilar**: `./compile_linux.sh`

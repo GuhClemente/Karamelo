@@ -43,6 +43,7 @@ $cores = @{
     "snes.dll"           = "bsnes_libretro.dll.zip"
     "spectrum.dll"       = "fuse_libretro.dll.zip"
     "wswan.dll"          = "mednafen_wswan_libretro.dll.zip"
+    "zeebo.dll"          = "https://github.com/ZeebxTeam/zeebx-emu/releases/latest/download/zeebx_libretro-windows-x86_64.zip"
 }
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -66,8 +67,14 @@ if (-not (Test-Path $tempDir)) {
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 foreach ($targetName in $cores.Keys) {
-    $zipName = $cores[$targetName]
-    $url = $baseUrl + $zipName
+    $zipSpec = $cores[$targetName]
+    if ($zipSpec -match '^https?://') {
+        $url = $zipSpec
+        $zipName = Split-Path $zipSpec -Leaf
+    } else {
+        $url = $baseUrl + $zipSpec
+        $zipName = $zipSpec
+    }
     $zipPath = Join-Path $tempDir $zipName
     $extractPath = Join-Path $tempDir ("ext_" + [System.IO.Path]::GetFileNameWithoutExtension($zipName))
 

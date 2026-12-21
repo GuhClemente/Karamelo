@@ -8,7 +8,7 @@ emulação. Este arquivo diz qual projeto está por trás de cada DLL.
 
 Cada core foi verificado de duas formas, sem confiar no nome do arquivo:
 
-1. **Tabela de exports do PE** — os 43 arquivos (42 motores distintos) exportam os seis símbolos que a
+1. **Tabela de exports do PE** — os 44 arquivos (43 motores distintos) exportam os seis símbolos que a
    API libretro exige (`retro_api_version`, `retro_init`, `retro_run`,
    `retro_load_game`, `retro_get_system_info`, `retro_set_environment`).
 2. **Extensões declaradas pelo próprio core**, que são a assinatura do sistema.
@@ -66,11 +66,12 @@ o do log é sempre o real.
 | `dosbox_pure.dll` | DOSBox Pure | MS-DOS |
 | `pc98.dll` | NP2kai | NEC PC-9801 / PC-9821 |
 | `fmtowns.dll` | Geartowns | Fujitsu FM Towns / Marty |
+| `zeebo.dll` | [Zeebx](https://github.com/ZeebxTeam/zeebx-emu) | TecToy Zeebo |
 | `arcade_fbneo.dll` | **MAME 0.289** (o nome do arquivo mente) | Arcade |
 | `mame2003.dll` | MAME 2003 | Arcade (romset 0.78) |
 | `mame2010.dll` | MAME 2010 | Arcade (romset 0.139) |
 
-**42 motores distintos em 43 arquivos.** A diferença é uma só: `n64_parallel.dll`
+**43 motores distintos em 44 arquivos.** A diferença é uma só: `n64_parallel.dll`
 é cópia byte a byte de `n64.dll`, conferido por hash e não pelo nome. As duas
 são usadas — o menu carrega `n64_parallel.dll` pelo nome, e `n64.dll` é o
 último recurso genérico quando nenhum dos três cores de N64 existe em disco.

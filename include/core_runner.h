@@ -135,6 +135,9 @@ void CoreSetOption(const char* key, const char* value);
 void CoreSetN64Upscale(int mode);
 void CoreSetSaturn3DPad(int enabled);
 int  CoreGetSaturn3DPad();
+// Zeebo controller type: 0 = Standard (RetroPad), 1 = Z-Pad, 2 = Boomerang (Motion/DSU)
+void CoreSetZeeboPad(int mode);
+int  CoreGetZeeboPad();
 
 // Mouse as a stylus. Takes the cursor position as a fraction of the client
 // area (0..1) and maps it through the current viewport onto the core's

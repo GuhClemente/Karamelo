@@ -61,6 +61,7 @@ CORES_LIST=(
     # so dava "CORE AUSENTE". O buildbot publica os dois para arm64.
     "ps2.dylib:pcsx2_libretro.dylib.zip"
     "ps2_play.dylib:play_libretro.dylib.zip"
+    "zeebo.dylib:https://github.com/ZeebxTeam/zeebx-emu/releases/latest/download/zeebx_libretro-macos-arm64.zip"
 )
 
 echo "====================================================================="
@@ -69,7 +70,14 @@ echo "====================================================================="
 
 for item in "${CORES_LIST[@]}"; do
     target="${item%%:*}"
-    zip_name="${item##*:}"
+    zip_spec="${item#*:}"
+    if [[ "$zip_spec" == http://* || "$zip_spec" == https://* ]]; then
+        dl_url="$zip_spec"
+        zip_name="$(basename "$zip_spec")"
+    else
+        dl_url="$BASE_URL/$zip_spec"
+        zip_name="$zip_spec"
+    fi
 
     if [ -f "cores/$target" ] && [ -f "app/cores/$target" ]; then
         echo "  [OK] $target ja instalado."
@@ -78,7 +86,7 @@ for item in "${CORES_LIST[@]}"; do
 
     echo "  -> Baixando $target ($zip_name)..."
     cd /tmp/karamelo_cores_macos_dl
-    if curl -s -f -O "$BASE_URL/$zip_name"; then
+    if curl -sL -f -o "$zip_name" "$dl_url"; then
         unzip -q -o "$zip_name"
         extracted_dylib=$(unzip -l "$zip_name" | awk '{print $4}' | grep '\.dylib$' | head -n 1)
         if [ -n "$extracted_dylib" ] && [ -f "$extracted_dylib" ]; then
@@ -88,9 +96,9 @@ for item in "${CORES_LIST[@]}"; do
             xattr -d com.apple.quarantine "$SCRIPT_DIR/app/cores/$target" 2>/dev/null || true
             echo "     [SUCESSO] $target instalado"
         fi
-        rm -f "$zip_name"
+        rm -f "$zip_name" "$extracted_dylib"
     else
-        echo "     [AVISO] Nao foi possivel baixar $zip_name de $BASE_URL"
+        echo "     [AVISO] Nao foi possivel baixar $zip_name de $dl_url"
     fi
     cd "$SCRIPT_DIR"
 done

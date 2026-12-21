@@ -6,7 +6,7 @@
 > ROM, e o sintoma foi um core que simplesmente nao abria nada.
 
 
-Este guia detalha **todos os arquivos de BIOS, firmwares, chaves criptográficas e assets de sistema** necessários ou recomendados para os **37 sistemas emulados nativamente** no **Karamelo**.
+Este guia detalha **todos os arquivos de BIOS, firmwares, chaves criptográficas e assets de sistema** necessários ou recomendados para os **38 sistemas emulados nativamente** no **Karamelo**.
 
 ---
 
@@ -40,11 +40,11 @@ dos aparelhos que você possui, é com você.
 | :--- | :--- | :--- |
 | 🔴 **Obrigatória (Bloqueante)** | O sistema **não inicia nenhum jogo** sem esses arquivos (ou fica sem textos/fontes legíveis). | 3DO, Atari 5200, Atari Lynx, PC-FX, ColecoVision, PS1, PS2, Saturn, Sega CD, PC Engine CD, NeoGeo CD, MSX, FM Towns, PC-98. |
 | 🟡 **Recomendada / Parcial** | O emulador funciona via HLE, mas a BIOS real traz som autêntico, animação de boot e 100% de compatibilidade. | Nintendo DS, Dreamcast/Naomi, NeoGeo AES/MVS, PSP, GameCube, 3DS (chaves AES), Amiga. |
-| 🟢 **Zero Configuração** | O core **não precisa de nenhuma BIOS externa** (arquivos embutidos ou cycle-accurate sem ROM). | SNES, Genesis (cartucho), NES, Game Boy, Game Boy Color, Game Boy Advance, N64, 32X, Atari 2600, Atari Jaguar, Neo Geo Pocket, WonderSwan, DOSBox Pure, C64, ZX Spectrum. |
+| 🟢 **Zero Configuração** | O core **não precisa de nenhuma BIOS externa** (arquivos embutidos ou cycle-accurate sem ROM). | SNES, Genesis (cartucho), NES, Game Boy, Game Boy Color, Game Boy Advance, N64, 32X, Atari 2600, Atari Jaguar, Neo Geo Pocket, WonderSwan, Zeebo, DOSBox Pure, C64, ZX Spectrum. |
 
 ---
 
-## 📋 Tabela Mestra dos 37 Sistemas
+## 📋 Tabela Mestra dos 38 Sistemas
 
 ### 1. Sistemas com BIOS Obrigatória (Bloqueantes)
 
@@ -101,7 +101,8 @@ Estes sistemas funcionam **imediatamente**, basta selecionar a ROM ou jogo:
 11. **WonderSwan / WonderSwan Color** — *Mednafen Cygne*
 12. **PC-DOS** — *DOSBox Pure (Kernel DOS e BIOS de PC x86 integrados com montagem ZIP)*
 13. **Sinclair ZX Spectrum** — *Fuse (ROMs 48K/128K embutidas)*
-14. **Arcade (Capcom CPS1, CPS2, CPS3, etc.)** — *FinalBurn Neo (cada jogo traz suas ROMs no próprio .zip)*
+14. **TecToy Zeebo** — *Zeebx (HLE Qualcomm BREW 4.0.2; SoundFont `.sf2` opcional em `bios/zeebx/aparelho/soundfonts/`)*
+15. **Arcade (Capcom CPS1, CPS2, CPS3, etc.)** — *MAME (cada jogo traz suas ROMs no próprio .zip)*
 
 ---
 

@@ -71,10 +71,10 @@ Leia de lá. Valores em 09/09/2026:
 
 | macro | valor | como publicar |
 |---|---|---|
-| `APP_SYSTEM_COUNT` | 37 | "37 sistemas" |
-| `APP_CORE_ENGINES` | 42 | "42 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
-| `APP_CORE_FILES` | 43 | **não publique** — é contagem de arquivos, não de emuladores |
-| `APP_VERSION` | 0.990 | prefira ler do `version.json` (seção 3) |
+| `APP_SYSTEM_COUNT` | 38 | "38 sistemas" |
+| `APP_CORE_ENGINES` | 43 | "43 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
+| `APP_CORE_FILES` | 44 | **não publique** — é contagem de arquivos, não de emuladores |
+| `APP_VERSION` | 0.991 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
 porque `n64_parallel.dll` e `n64.dll` são o mesmo arquivo sob dois nomes.
@@ -2949,7 +2949,7 @@ Tudo abaixo reflete o código real do repositório `Karamelo Linux` na versão *
   1. **Edição Oficial Console (Já publicada em `/downloads/os/`)**: `karamelo-os-<versão>-x86_64.iso` (~2,29 GiB / ~2,46 GB).
   2. **Edição Creator / Stream (Opcional, quando `os_stream_iso_url` estiver presente no `version.json`)**: `karamelo-os-stream-<versão>-x86_64.iso` — igualmente **100% limpa e legal** (zero ROMs comerciais e zero BIOS proprietárias). **Regra de UI**: só exibir botão de download da edição Stream no site quando o campo `os_stream_iso_url` existir no `version.json` ao vivo (ou exibir como card informativo *"Edição Stream — em breve / opcional via código-fonte"* enquanto não publicada).
 - **Trava de Segurança no Deploy/Upload**: a ISO oficial é publicada pelo `Karamelo Linux/deploy_os.bat` no subdiretório dedicado `/data/downloads/os/` do servidor (`https://karamelo-emu.com/downloads/os/karamelo-os-<versão>-x86_64.iso`), que aceita **somente** o padrão `karamelo-os-<versão>-x86_64.iso` e bloqueia qualquer arquivo com `full` no nome ou tamanho acima de `4 GB`. Nunca mencione ou sugira downloads com jogos ou BIOS incluídos.
-- **Mantenha as contagens oficiais do `include/app_info.h`**: publique **"37 sistemas"** e **"42 motores de emulação"** (mais os ports de PC da versão vigente: **68 ports nativos no Linux**). Não escreva "38 sistemas" no texto de marketing do site: a partição `STORAGE` cria 38 subpastas em `roms/` apenas porque `Genesis` e `MegaCD` ficam em pastas separadas para organização de arquivos, mas no menu do Karamelo continuam sendo os 37 sistemas oficiais.
+- **Mantenha as contagens oficiais do `include/app_info.h`**: na época da 0.986 eram 37 sistemas / 42 motores; **a partir da v0.991 (seção 84), publique `"38 sistemas"` e `"43 motores de emulação"`** (mais os ports de PC da versão vigente: **75 ports nativos no Linux**). A partição `STORAGE` do Karamelo OS passa a criar 39 subpastas em `roms/` (incluindo `roms/Zeebo/`, além de `Genesis` e `MegaCD` separados).
 
 ### 76.2 Posicionamento — O que dizer em uma frase
 
@@ -3204,3 +3204,36 @@ Novidades para o jogador:
 - **Renderização e filtros mais fluidos**: pool persistente de threads e buffers reutilizáveis no FSR1/CAS/CRT (eliminando criação de threads e alocações por quadro), LUTs pré-computadas para Sony PVM e GBC Correct, CRT Curvado agora compatível com Correção de Daltonismo/LUTs e CAS, e Giroscópio DSU UDP conectado à interface de sensores Libretro.
 - **Notificações HUD em fila e versão ao iniciar**: ao abrir o Karamelo, o toast exibe a versão ativa (`Karamelo v0.990`) por ~3 segundos e enfileira automaticamente avisos assíncronos (RetroAchievements, Nuvem, controles e conquistas múltiplas) para nenhum aviso atropelar o outro.
 - **Endurecimento de segurança e estabilidade**: proteção contra *symlink Zip Slip* na extração de arquivos, validação estrita de headers/sessão/CSRF no Web Studio LAN, HTTPS estrito sem downgrade em nuvem/conquistas/atualizador, atualização automática compatível de `0.989` para `0.990` e correções de estabilidade em Vulkan/D3D11/OpenGL, Netplay e menu OSD.
+
+---
+
+## 84. Versão 0.991 — TecToy Zeebo (38º Sistema / 43º Motor)
+
+**Estado**: preparada no código em 21/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.991`).
+Contagens: **38 sistemas, 43 motores; 117 ports — 117 Windows 🪟, 75 Linux 🐧, 54 macOS 🍎**.
+
+Novidades para o jogador:
+
+- **TecToy Zeebo (novo sistema nativo nas 3 plataformas — Windows x64, Linux x64 e macOS ARM64)**: integrado pelo motor open-source **[Zeebx (`ZeebxTeam/zeebx-emu`)](https://github.com/ZeebxTeam/zeebx-emu)** (`cores/zeebo.dll` / `.so` / `.dylib`, GPL-3.0).
+  - **Zero BIOS necessária**: reimplementa o Qualcomm BREW 4.0.2 em HLE (aceita opcionalmente um banco SoundFont `.sf2` em `bios/zeebx/aparelho/soundfonts/` para áudio MIDI com samples).
+  - **Formatos diretos**: abre pacotes `.zip`, `.7z` e módulos `.mod` diretamente em `roms/Zeebo/` sem extrair para cache, preservando o menu **Z-Wheel** com a coleção da pasta.
+  - **Aceleração 3D OpenGL + fallback em Software**: suporta aumento de resolução interna 3D (`1x` a `4x`), anti-aliasing, filtro anisotrópico e save states.
+  - **Controle Z-Pad & Boomerang (Giroscópio)**: seletor dedicado no menu OSD (`Controle Zeebo`: `Padrão`, `Z-Pad` ou `Boomerang (Gyro)` integrado ao cliente DSU UDP).
+
+### 84.1 Atualização Obrigatória de Pastas `roms/` e `bios/` no Site (`karamelo-emu.com`)
+
+Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de ROMs, guia de BIOS e estrutura de diretórios:
+
+| Campo no Site | Valor Oficial para Publicar |
+|---|---|
+| **Contagem Oficial** | **38 Sistemas** / **43 Motores de Emulação** (`include/app_info.h`) |
+| **Nome do Sistema** | **TecToy Zeebo** (nome curto no menu OSD: `Zeebo`) |
+| **Motor Libretro** | **Zeebx** ([ZeebxTeam/zeebx-emu](https://github.com/ZeebxTeam/zeebx-emu), licença GPL-3.0) |
+| **Arquivo do Core** | `cores/zeebo.dll` (Windows x64) · `cores/zeebo.so` (Linux x64) · `cores/zeebo.dylib` (macOS ARM64) |
+| **Pasta de Jogos (`roms/`)** | **`roms/Zeebo/`** |
+| **Extensões Aceitas** | **`.zip`**, **`.7z`** (pacote BREW completo com `mif/*.mif` + `mod/<id>/*.mod`, lido direto pelo core sem extrair) e **`.mod`** (com `.mif` ao lado) |
+| **Requisitos de BIOS (`bios/`)** | **🟢 Zero BIOS obrigatória** (HLE Qualcomm BREW 4.0.2 integrado ao core — entra na categoria *100% Plug & Play / Zero Configuração* do Guia de BIOS do site) |
+| **Pasta Opcional de SoundFont** | **`bios/zeebx/aparelho/soundfonts/`** (aceita arquivos **`.sf2`** opcionais para síntese MIDI com amostras no lugar da wavetable padrão) |
+| **Saves & Save States** | `saves/zeebx/saves/` (dados internos BREW) e `saves/Zeebo/<Jogo>.state0..9` (10 slots de Save State do Karamelo) |
+| **Upload via Web Studio LAN** | Liberado para o destino `Zeebo` (`.zip`, `.7z`, `.mod`, `.mif`) e `bios/zeebx/aparelho/soundfonts` (`.sf2`) |
+| **Dica da Z-Wheel para o Guia** | Manter os jogos `.zip`/`.7z` juntos dentro de `roms/Zeebo/` faz o menu original **Z-Wheel** do console listar automaticamente toda a coleção do jogador |

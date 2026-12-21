@@ -288,9 +288,10 @@ TEST_CASE(WebAdmin_BiosAuditorAndLoopbackHttpSecurity)
         "Connection: close\r\n\r\n";
     std::string sys_vis_resp = http_req(sys_vis_req);
     ASSERT_TRUE(sys_vis_resp.find("HTTP/1.1 200 OK") != std::string::npos);
-    ASSERT_TRUE(sys_vis_resp.find("\"total\":38") != std::string::npos);
+    ASSERT_TRUE(sys_vis_resp.find("\"total\":39") != std::string::npos);
     ASSERT_TRUE(sys_vis_resp.find("\"visible_count\":") != std::string::npos);
     ASSERT_TRUE(sys_vis_resp.find("Super Nintendo") != std::string::npos);
+    ASSERT_TRUE(sys_vis_resp.find("Zeebo") != std::string::npos);
 
     size_t csrf_pos = login_resp.find("\"csrf_token\":\"");
     ASSERT_TRUE(csrf_pos != std::string::npos);

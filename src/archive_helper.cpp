@@ -357,6 +357,7 @@ std::string ArchiveResolveCoreForPath(const std::string& file_path, const std::s
 	if (ext == ".pcfx") return "cores/pcfx.dll";
 	if (ext == ".cso") return "cores/psp.dll";
 	if (ext == ".pak" || ext == ".bor") return "cores/anybor.dll";
+	if (ext == ".mod") return "cores/zeebo.dll";
 	// Same table as MenuResolveCoreForPath in menu.cpp - .hdd is decided by the
 	// folder there too, so a game resolves to one core however it is opened.
 	if (ext == ".hdd") return (in("FMTowns") || in("Towns") || in("Marty")) ? "cores/fmtowns.dll" : "cores/pc98.dll";
@@ -541,6 +542,7 @@ std::string ArchiveResolveCoreForPath(const std::string& file_path, const std::s
 		if (in("PlayStation2") || in("PS2")) return "cores/ps2.dll";
 		if (in("PlayStation")) return "cores/psx.dll";
 		if (in("OpenBOR")) return "cores/anybor.dll";
+		if (in("Zeebo") || in("Zeebx")) return "cores/zeebo.dll";
 		if (in("Model1") || in("Model2")) return "cores/sm2.dll";
 		return "cores/arcade_fbneo.dll";
 	}

@@ -46,7 +46,7 @@ MAP=(
     "PCFX:pcfx:PCFX"                     "3DO:3do:3DO"                     "PlayStation2:ps2:PlayStation2"
     "PS2-Play:ps2_play:PlayStation2"     "PSP:psp:PSP"                     "GameCube:gamecube:GameCube"
     "3DS:3ds:3DS"                        "DOS:dosbox_pure:DOS"             "PC98:pc98:PC98"
-    "FMTowns:fmtowns:FMTowns"
+    "FMTowns:fmtowns:FMTowns"            "Zeebo:zeebo:Zeebo"
 )
 # ROMs sinteticas (tools/generate_test_roms.py) para quem nao tem ROM em roms/.
 declare -A TESTROM=( [Atari5200]=atari5200.a52 [Lynx]=lynx.lnx [WonderSwan]=wswan.ws [NGP]=ngp.ngp [PCFX]=pcfx.cue [3DO]=3do.iso )

@@ -130,6 +130,7 @@ $map = [ordered]@{
     "DOS"           = @{ Dll = "cores/dosbox_pure.dll";  Dir = "DOS" }
     "PC98"          = @{ Dll = "cores/pc98.dll";         Dir = "PC98" }
     "FMTowns"       = @{ Dll = "cores/fmtowns.dll";      Dir = "FMTowns" }
+    "Zeebo"         = @{ Dll = "cores/zeebo.dll";        Dir = "Zeebo" }
 }
 
 # O que NAO e ROM.

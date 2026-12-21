@@ -143,7 +143,7 @@ bool WebAdminIsAllowedTargetSystem(const std::string& system_dir)
 		"PSX", "PS2", "PSP", "Arcade", "NeoGeo", "NeoGeoCD", "PCEngine", "PCFX",
 		"Atari2600", "Atari5200", "Atari7800", "Lynx", "Jaguar", "ColecoVision",
 		"WonderSwan", "NGP", "3DO", "MSX", "Amiga", "C64", "ZXSpectrum", "DOS",
-		"FMTowns", "PC98",
+		"FMTowns", "PC98", "Zeebo", "bios/zeebx", "bios/zeebx/aparelho/soundfonts",
 		"PlayStation", "PlayStation2", "Nintendo64", "GameBoy", "TurboGrafx16",
 		"Wii", "Vectrex", "VirtualBoy", "Ports", "ports"
 	};
@@ -173,7 +173,7 @@ bool WebAdminIsAllowedUploadExtension(const std::string& filename)
 		".cso", ".zip", ".7z", ".rar", ".pce", ".rom", ".img", ".col", ".lnx",
 		".j64", ".jag", ".ws", ".wsc", ".ngp", ".ngc", ".mx1", ".mx2", ".dsk",
 		".adf", ".d64", ".prg", ".tap", ".tzx", ".z80", ".sna", ".hdi", ".fdi",
-		".d88", ".mec", ".nvm", ".bmp", ".wav"
+		".d88", ".mec", ".nvm", ".mod", ".mif", ".sf2", ".bmp", ".wav"
 	};
 
 	for (const char* a : kAllowedExts)
@@ -1868,8 +1868,8 @@ input:checked + .slider:before {
         <div class="card">
           <div class="card-title"><span>🚀 Visão Geral do Ecossistema Karamelo</span></div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
-            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">37 Sistemas Retrô</div>
-            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">42 Motores Libretro</div>
+            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">)raw" << APP_SYSTEM_COUNT << R"raw( Sistemas Retrô</div>
+            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">)raw" << APP_CORE_ENGINES << R"raw( Motores Libretro</div>
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">117 PC Ports &amp; Recompilados</div>
           </div>
           <p class="card-desc">

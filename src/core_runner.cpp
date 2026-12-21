@@ -341,6 +341,7 @@ static void SetPortDevicesGuarded();
 // Saturn controller choice (menu thread writes, core thread applies before the
 // next retro_run - see CoreSetSaturn3DPad).
 static std::atomic<int>  s_saturn_3d_pad{ 0 };
+static std::atomic<int>  s_zeebo_pad{ 0 }; // 0=RetroPad, 1=Z-Pad, 2=Boomerang
 static std::atomic<bool> s_port_devices_dirty{ false };
 
 // Reopening the running game with a "(Restart)" option applied, without losing
@@ -4480,6 +4481,8 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 	// ext=zip|chd|7z. The [CORE] line in the log shows this for any core.
 	std::string rom_stem = fs::path(rom_path).stem().string();
 	std::transform(rom_stem.begin(), rom_stem.end(), rom_stem.begin(), ::tolower);
+	std::string rom_ext = fs::path(rom_path).extension().string();
+	std::transform(rom_ext.begin(), rom_ext.end(), rom_ext.begin(), ::tolower);
 
 	const bool is_wrapped_chd = (rom_stem.find("-chd") != std::string::npos || rom_stem.find("_chd") != std::string::npos);
 
@@ -4493,7 +4496,8 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 		 core_dll.find("dosbox") != std::string::npos ||
 		 core_dll.find("hikaru") != std::string::npos ||
 		 core_dll.find("sm2") != std::string::npos ||
-		 core_dll.find("anybor") != std::string::npos);
+		 core_dll.find("anybor") != std::string::npos ||
+		 ((core_dll.find("zeebo") != std::string::npos || core_dll.find("zeebx") != std::string::npos) && rom_ext != ".rar"));
 
 	if (ArchiveIsCompressed(rom_path) && !core_reads_archive)
 	{
@@ -5355,6 +5359,18 @@ int CoreGetSaturn3DPad()
 	return s_saturn_3d_pad.load();
 }
 
+void CoreSetZeeboPad(int mode)
+{
+	if (mode < 0 || mode > 2) mode = 0;
+	s_zeebo_pad.store(mode);
+	s_port_devices_dirty.store(true);
+}
+
+int CoreGetZeeboPad()
+{
+	return s_zeebo_pad.load();
+}
+
 // The device id the core gave a controller type, by a word of its name
 // ("3D Control Pad"), from SET_CONTROLLER_INFO. Beetle Saturn calls the 3D
 // pad RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, 0), not a plain ANALOG - and
@@ -5381,13 +5397,28 @@ static unsigned SaturnPort0Device()
 	return RETRO_DEVICE_JOYPAD;
 }
 
+static unsigned ZeeboPortDevice(unsigned port)
+{
+	int mode = s_zeebo_pad.load();
+	if (mode == 1)
+		return PortDeviceByName(port, "z-pad", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 1));
+	if (mode == 2)
+		return PortDeviceByName(port, "boomerang", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 2));
+	return RETRO_DEVICE_JOYPAD;
+}
+
 static void SetPortDevicesGuarded()
 {
 	if (!p_retro_set_controller_port_device) return;
 	// Worked out before the __try: it builds std::strings, which SEH does not
 	// allow in the same function.
 	const bool is_saturn = s_loaded_core_path.find("saturn") != std::string::npos || loaded_core_name == "Saturn";
+	const bool is_zeebo = s_loaded_core_path.find("zeebo") != std::string::npos ||
+	                      s_loaded_core_path.find("zeebx") != std::string::npos ||
+	                      loaded_core_name == "Zeebo";
 	const unsigned saturn_device = is_saturn ? SaturnPort0Device() : RETRO_DEVICE_JOYPAD;
+	const unsigned zeebo_p0 = is_zeebo ? ZeeboPortDevice(0) : RETRO_DEVICE_JOYPAD;
+	const unsigned zeebo_p1 = is_zeebo ? ZeeboPortDevice(1) : RETRO_DEVICE_JOYPAD;
 	__try
 	{
 		unsigned port0_device = RETRO_DEVICE_JOYPAD;
@@ -5412,6 +5443,12 @@ static void SetPortDevicesGuarded()
 			// Sega Saturn: RETRO_DEVICE_JOYPAD = Standard Digital Pad, or the
 			// 3D Control Pad (HSS-0137) under the id the core listed for it.
 			port0_device = saturn_device;
+		}
+		else if (is_zeebo)
+		{
+			// TecToy Zeebo (Zeebx): RetroPad, authentic Z-Pad, or motion Boomerang.
+			port0_device = zeebo_p0;
+			port1_device = zeebo_p1;
 		}
 		p_retro_set_controller_port_device(0, port0_device);
 		p_retro_set_controller_port_device(1, port1_device);
@@ -5769,6 +5806,7 @@ static bool CoreLoad(const char* core_dll_path)
 	else if (strstr(core_dll_path, "fmtowns")) loaded_core_name = "FM Towns";
 	else if (strstr(core_dll_path, "pc98")) loaded_core_name = "PC-98";
 	else if (strstr(core_dll_path, "anybor")) loaded_core_name = "OpenBOR";
+	else if (strstr(core_dll_path, "zeebo") || strstr(core_dll_path, "zeebx")) loaded_core_name = "Zeebo";
 	else if (strstr(core_dll_path, "sm2")) loaded_core_name = "Sega Model 1/2";
 	else if (strstr(core_dll_path, "arcade") || strstr(core_dll_path, "fbneo") || strstr(core_dll_path, "mame") || strstr(core_dll_path, "hikaru")) loaded_core_name = "Arcade";
 	LeaveCriticalSection(&name_lock);

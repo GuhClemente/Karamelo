@@ -925,6 +925,8 @@ std::string MenuResolveCoreForPath(const std::string &file_path,
   // Unambiguous extensions: one system owns them.
   if (ext == ".pak" || ext == ".bor")
     return "cores/anybor.dll";
+  if (ext == ".mod")
+    return "cores/zeebo.dll";
   if (ext == ".z64" || ext == ".n64" || ext == ".v64")
     return GetN64CoreDll();
   if (ext == ".nes" || ext == ".fds")
@@ -1164,6 +1166,8 @@ std::string MenuResolveCoreForPath(const std::string &file_path,
       return "cores/fmtowns.dll";
     if (in("OpenBOR"))
       return "cores/anybor.dll";
+    if (in("Zeebo") || in("Zeebx"))
+      return "cores/zeebo.dll";
     if (in("Model1") || in("Model2"))
       return "cores/sm2.dll";
     return GetArcadeCoreDll(file_path);
@@ -1485,7 +1489,8 @@ static const SystemCore kSystemCores[] = {
     {135, "cores/pcfx.dll"},
     {136, "cores/pc98.dll"},
     {137, "cores/fmtowns.dll"},
-    {138, "cores/anybor.dll"}
+    {138, "cores/anybor.dll"},
+    {139, "cores/zeebo.dll"}
 };
 
 // NULL above means the system has its own core selector; ask that instead.
@@ -1606,6 +1611,18 @@ void PopulateMainMenu() {
     if (core_name.find("Nintendo 3DS") != std::string::npos) {
       items.push_back({Tr("Layout Telas", "Screen Layout"), kCitraLayoutNames[setting_citra_layout],
                        false, false, 515});
+    }
+
+    // TecToy Zeebo: switch between Standard RetroPad, authentic Z-Pad, and
+    // motion-sensing Boomerang (fed by DSU UDP gyroscope when enabled).
+    if (core_name == "Zeebo") {
+      const char *zpad_pt[] = {"Padrao", "Z-Pad", "Boomerang (Gyro)"};
+      const char *zpad_en[] = {"Standard", "Z-Pad", "Boomerang (Gyro)"};
+      int zp = CoreGetZeeboPad();
+      if (zp < 0 || zp > 2) zp = 0;
+      items.push_back({Tr("Controle Zeebo", "Zeebo Pad"),
+                       (setting_language == 1) ? zpad_en[zp] : zpad_pt[zp],
+                       false, false, 516});
     }
 
     // Mega CD load times are long because the core emulates a 1x drive.
@@ -1916,6 +1933,8 @@ void PopulateSystemsMenu() {
     items.push_back({"TurboGrafx 16 / PCE", ">", true, true, 111});
   if (SystemHasCore(133) && MenuIsSystemVisible(133))
     items.push_back({"WonderSwan", ">", true, true, 133});
+  if (SystemHasCore(139) && MenuIsSystemVisible(139))
+    items.push_back({"Zeebo", ">", true, true, 139});
   if (SystemHasCore(125) && MenuIsSystemVisible(125))
     items.push_back({"ZX Spectrum", ">", true, true, 125});
   // Blank row before the app entries, the way the MiSTer OSD separates the
@@ -1938,7 +1957,7 @@ void PopulateSystemsMenu() {
   // Counted here rather than written down somewhere else: this is the list.
   g_system_count = 0;
   for (const auto &it : items)
-    if ((it.action_id >= 101 && it.action_id <= 138) || it.action_id == 140)
+    if ((it.action_id >= 101 && it.action_id <= 139) || it.action_id == 140)
       g_system_count++;
 
   if (g_system_count == 0) {
@@ -2029,6 +2048,13 @@ void PopulateControllerSettings() {
       items.push_back({Tr("Apagar Calibracao", "Delete Calibration"), "", false, true, 539});
   }
   items.push_back({Tr("Controle Saturn", "Saturn Controller"), CoreGetSaturn3DPad() ? Tr("3D Pad (Analogico)", "3D Pad (Analog)") : Tr("Padrao (Digital)", "Standard (Digital)"), false, false, 534});
+  {
+    const char *zpad_pt[] = {"Padrao", "Z-Pad", "Boomerang (Gyro)"};
+    const char *zpad_en[] = {"Standard", "Z-Pad", "Boomerang (Gyro)"};
+    int zp = CoreGetZeeboPad();
+    if (zp < 0 || zp > 2) zp = 0;
+    items.push_back({Tr("Controle Zeebo", "Zeebo Controller"), (setting_language == 1) ? zpad_en[zp] : zpad_pt[zp], false, false, 544});
+  }
   if (KarameloIsAppliance()) {
     items.push_back({Tr("Parear Controle BT", "Pair BT Controller"), BtStatusLabel(0, Tr("Buscando...", "Scanning...")), false, true, 535});
     items.push_back({Tr("Parear Teclado BT", "Pair BT Keyboard"), BtStatusLabel(1, Tr("Buscando...", "Scanning...")), false, true, 536});
@@ -3150,6 +3176,7 @@ void PopulateCoresList() {
     {"FM Towns", "Geartowns", "cores/fmtowns.dll"},
     {"ZX Spectrum", "Fuse", "cores/spectrum.dll"},
     {"WonderSwan", "Beetle Cygne", "cores/wswan.dll"},
+    {"Zeebo", "Zeebx", "cores/zeebo.dll"},
     {"OpenBOR", "AnyBOR", "cores/anybor.dll"},
     {"Arcade Model 1/2", "SM2-EMU", "cores/sm2.dll"}
   };
@@ -3799,6 +3826,7 @@ static std::string SettingsSnapshot() {
   AppendSetting(out, "pad_six_mode", setting_six_button);
   AppendSetting(out, "pad_preset", InputBindGetPreset());
   AppendSetting(out, "saturn_3d_pad", CoreGetSaturn3DPad());
+  AppendSetting(out, "zeebo_pad", CoreGetZeeboPad());
   AppendSetting(out, "latency", setting_latency);
   AppendSetting(out, "driver", setting_driver);
   AppendSetting(out, "sync", setting_sync);
@@ -3949,6 +3977,8 @@ static void MenuLoadSettings() {
       InputBindSetPresetTag(ClampInt(iv, 0, PRESET_COUNT - 1));
     else if (!strcmp(key, "saturn_3d_pad"))
       CoreSetSaturn3DPad(ClampInt(iv, 0, 1));
+    else if (!strcmp(key, "zeebo_pad"))
+      CoreSetZeeboPad(ClampInt(iv, 0, 2));
     else if (!strcmp(key, "pad_device"))
       setting_pad_device = ClampInt(iv, 0, 1);
     else if (InputBindFromConfigKey(key) >= 0)
@@ -5277,6 +5307,22 @@ static void MenuProcessKeyImpl(MenuKey key) {
       CoreSetToast(msg, 120);
       PopulateMainMenu();
       selected_idx = cur;
+    } else if (item.action_id == 516) // Zeebo controller type (in-game menu)
+    {
+      int cur = selected_idx;
+      int next = (CoreGetZeeboPad() + delta + 3) % 3;
+      CoreSetZeeboPad(next);
+      MenuSaveSettings();
+      if (next == 2 && !setting_dsu_enabled) {
+        CoreSetToast(Tr("ZEEBO: BOOMERANG (ATIVE DSU GYRO EM CONTROLES)",
+                        "ZEEBO: BOOMERANG (ENABLE DSU GYRO IN CONTROLS)"), 180);
+      } else {
+        const char *names_pt[] = {"ZEEBO: CONTROLE PADRAO", "ZEEBO: Z-PAD", "ZEEBO: BOOMERANG (GYRO)"};
+        const char *names_en[] = {"ZEEBO: STANDARD PAD", "ZEEBO: Z-PAD", "ZEEBO: BOOMERANG (GYRO)"};
+        CoreSetToast((setting_language == 1) ? names_en[next] : names_pt[next], 120);
+      }
+      PopulateMainMenu();
+      selected_idx = cur;
     } else if (item.action_id == 513) // Mega CD image cache
     {
       int cur = selected_idx;
@@ -5638,6 +5684,13 @@ static void MenuProcessKeyImpl(MenuKey key) {
       MenuSaveSettings();
       PopulateControllerSettings();
       SelectByAction(item.action_id, 3);
+    } else if (item.action_id == 544) // Controle Zeebo
+    {
+      int next = (CoreGetZeeboPad() + delta + 3) % 3;
+      CoreSetZeeboPad(next);
+      MenuSaveSettings();
+      PopulateControllerSettings();
+      SelectByAction(item.action_id, 4);
     } else if (item.action_id == 530) // Preset Botoes
     {
       int cur_preset = InputBindGetPreset();
@@ -5846,7 +5899,7 @@ static void MenuProcessKeyImpl(MenuKey key) {
           UpdaterCheckAsync(true);
         }
         PopulateUpdate();
-      } else if (item.action_id >= 101 && item.action_id <= 138) {
+      } else if (item.action_id >= 101 && item.action_id <= 139) {
         main_menu_saved_idx = selected_idx;
         if (item.action_id == 101) {
           current_state = STATE_BROWSE;
@@ -5962,6 +6015,9 @@ static void MenuProcessKeyImpl(MenuKey key) {
         } else if (item.action_id == 138) {
           current_state = STATE_BROWSE;
           PopulateBrowse("roms/OpenBOR");
+        } else if (item.action_id == 139) {
+          current_state = STATE_BROWSE;
+          PopulateBrowse("roms/Zeebo");
         }
       }
       // 140 (Ports & Recomp) is not in the 101-135 system range above, so it
@@ -6215,6 +6271,12 @@ static void MenuProcessKeyImpl(MenuKey key) {
         MenuSaveSettings();
         PopulateControllerSettings();
         SelectByAction(item.action_id, 3);
+      } else if (item.action_id == 544) {
+        int next = (CoreGetZeeboPad() + 1) % 3;
+        CoreSetZeeboPad(next);
+        MenuSaveSettings();
+        PopulateControllerSettings();
+        SelectByAction(item.action_id, 4);
       } else if (item.action_id == 538) {
         SixCalStart();
       } else if (item.action_id == 539) {

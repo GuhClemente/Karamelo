@@ -16,7 +16,7 @@ struct SystemDef {
   const char* category;     // "Consoles", "Portateis", "Computadores", "Arcade e Ports"
 };
 
-// Canonical list of all 38 systems (37 emulated consoles/computers + PC Ports).
+// Canonical list of all 39 systems (38 emulated consoles/computers + PC Ports).
 // Single source of truth for menu.cpp, web_admin.cpp, and tests.
 inline constexpr SystemDef kSystemRegistry[] = {
   { 117, "Arcade",        "Arcade",                 "roms/Arcade",        "Arcade",        "FBNeo / MAME / SM2-EMU / Hikaru", "Arcade e Ports" },
@@ -56,12 +56,13 @@ inline constexpr SystemDef kSystemRegistry[] = {
   { 109, "SNES",          "Super Nintendo (SNES)",   "roms/SNES",          "SNES",          "Snes9x",                "Consoles" },
   { 111, "TurboGrafx16",  "TurboGrafx 16 / PCE",    "roms/TurboGrafx16",  "PCEngine",      "Beetle PCE",            "Consoles" },
   { 133, "WonderSwan",    "WonderSwan",             "roms/WonderSwan",    "WonderSwan",    "Beetle WonderSwan",     "Portateis" },
+  { 139, "Zeebo",         "Zeebo",                  "roms/Zeebo",         "Zeebo",         "Zeebx",                 "Consoles" },
   { 125, "ZXSpectrum",    "ZX Spectrum",            "roms/ZXSpectrum",    "ZXSpectrum",    "Fuse",                  "Computadores" }
 };
 
 inline constexpr size_t kSystemRegistryCount = sizeof(kSystemRegistry) / sizeof(kSystemRegistry[0]);
 
-// Find system definition by Libretro action ID (101..137, 140)
+// Find system definition by Libretro action ID (101..137, 139, 140)
 inline const SystemDef* FindSystemByActionId(int action_id) {
   for (size_t i = 0; i < kSystemRegistryCount; ++i) {
     if (kSystemRegistry[i].action_id == action_id) return &kSystemRegistry[i];
@@ -231,7 +232,7 @@ inline bool IsValidRomEntry(const std::filesystem::directory_entry& entry, bool 
       ".hdi", ".fdi", ".fdd", ".d88", ".88d", ".d98", ".98d", ".2hd", ".tfd",
       ".nfd", ".dup", ".cmd", ".nhd", ".thd", ".hdm", ".xdf", ".hdd",
       ".d77", ".h0", ".h1", ".h2", ".h3", ".h4", ".h5", ".h6",
-      ".pcfx", ".pak", ".bor", ".mec", ".nvm", ".dosz", ".m3u", ".gdi",
+      ".pcfx", ".pak", ".bor", ".mod", ".mec", ".nvm", ".dosz", ".m3u", ".gdi",
       ".toc", ".a52", ".a26", ".a78"
     };
     for (const char* a : kExts) {
