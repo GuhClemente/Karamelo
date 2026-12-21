@@ -8,6 +8,7 @@
 #include "karamelo_math.h"
 
 #include <cmath>
+#include <vector>
 
 TEST_CASE(ClampIntBounds)
 {
@@ -192,4 +193,31 @@ TEST_CASE(AudioRingBufferOccupancyAndMonotonicTrim)
 
 	// Trim to 0 advances rp all the way to wp.
 	ASSERT_EQ(500, RingBufferTrimReadPos(500, CAP - 1000, CAP, 0));
+}
+
+TEST_CASE(FindPhoneAreaZeeboCorner)
+{
+	std::vector<unsigned> fb(640 * 480, 0xFFFEFEFEu); // Rally Master's near-white
+	unsigned w = 0, h = 0;
+	// One colour throughout: a fade, neither yes nor no.
+	ASSERT_EQ(-1, FindPhoneArea(fb.data(), 640, 480, &w, &h));
+	// A 480x320 picture in the corner, flat near-white elsewhere.
+	for (unsigned y = 0; y < 320; y++)
+		for (unsigned x = 0; x < 480; x++)
+			fb[y * 640 + x] = 0xFF203040u;
+	ASSERT_EQ(1, FindPhoneArea(fb.data(), 640, 480, &w, &h));
+	ASSERT_EQ(480u, w);
+	ASSERT_EQ(320u, h);
+	// The same on black (Galaxy on Fire, Reckless Racing).
+	std::vector<unsigned> blk(640 * 480, 0xFF000000u);
+	for (unsigned y = 0; y < 320; y++)
+		for (unsigned x = 0; x < 480; x++)
+			blk[y * 640 + x] = 0xFF405060u;
+	ASSERT_EQ(1, FindPhoneArea(blk.data(), 640, 480, &w, &h));
+	ASSERT_EQ(480u, w);
+	// One drawn pixel outside: the game uses the whole screen.
+	fb[479 * 640 + 0] = 0xFF000000u;
+	ASSERT_EQ(0, FindPhoneArea(fb.data(), 640, 480, &w, &h));
+	// Other frame sizes are left alone.
+	ASSERT_EQ(0, FindPhoneArea(fb.data(), 320, 240, &w, &h));
 }

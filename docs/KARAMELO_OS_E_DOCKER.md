@@ -250,7 +250,7 @@ sudo mkarchiso -v -w /tmp/archiso-work -o dist/ packaging/os/archiso/
 
 | Categoria | Exemplos de Hardware | Experiência Esperada |
 | :--- | :--- | :--- |
-| **Mini-PCs Modernos** | Intel N95/N100, AMD Ryzen 5500U/5700U | Resolução 4K na TV, todos os 37 sistemas e 59 ports a 60 FPS cravados. |
+| **Mini-PCs Modernos** | Intel N95/N100, AMD Ryzen 5500U/5700U | Resolução 4K na TV, todos os 38 sistemas e 75 ports a 60 FPS cravados. |
 | **PCs de Sala / Gabinetes Antigos** | Core i5 de 4ª a 8ª geração, GT 1030 / RX 550 | Recuperação de máquinas antigas como estações arcade completas. |
 | **Handhelds x86** | Steam Deck, ROG Ally, Ayaneo, Legion Go | Portabilidade com interface MiSTer, consumo de bateria ultra-otimizado pelo C++20. |
 

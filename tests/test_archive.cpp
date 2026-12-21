@@ -1,3 +1,4 @@
+#include "karamelo_math.h"
 #include "test_framework.h"
 #include "archive_helper.h"
 #include "app_info.h"
@@ -133,11 +134,13 @@ TEST_CASE(ZeeboSystemRegistryWebAdminAndRomEntry)
 	// Web Studio LAN upload rules for Zeebo ROMs & optional SoundFont.
 	ASSERT_TRUE(WebAdminIsAllowedTargetSystem("Zeebo"));
 	ASSERT_TRUE(WebAdminIsAllowedTargetSystem("bios/zeebx/aparelho/soundfonts"));
+	ASSERT_TRUE(WebAdminIsAllowedTargetSystem("bios/zeebx/aparelho/shared/fonts"));
 	ASSERT_TRUE(WebAdminIsAllowedUploadExtension("Double Dragon.zip"));
 	ASSERT_TRUE(WebAdminIsAllowedUploadExtension("Crash.7z"));
 	ASSERT_TRUE(WebAdminIsAllowedUploadExtension("0x01015b00.mod"));
 	ASSERT_TRUE(WebAdminIsAllowedUploadExtension("0x01015b00.mif"));
 	ASSERT_TRUE(WebAdminIsAllowedUploadExtension("GeneralUser.sf2"));
+	ASSERT_TRUE(WebAdminIsAllowedUploadExtension("tectoy.ttf"));
 
 	// In an extracted BREW folder, .mod and .zip count as games while sibling .mif
 	// manifests must NOT appear as duplicate ROM rows.
@@ -243,4 +246,93 @@ TEST_CASE(ZeeboCoreBinaryAbiAndOptionsProbe)
 #else
 	dlclose(mod);
 #endif
+}
+
+// A download whose cue still names the original image ("... (USA) (Disc 1).bin")
+// after the image was renamed to match the cue, saved as "X.cue.cue": it must
+// load from a corrected copy in the cache, and the roms folder stays untouched.
+TEST_CASE(CueNamingMissingTrackLoadsCorrectedCopy)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "karamelo_cue_test";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const fs::path roms = root / "roms";
+    const fs::path cache = root / "cache";
+    fs::create_directories(roms);
+
+    ASSERT_STR_EQ(CueBaseStem("Game (CD1).cue.cue").c_str(), "Game (CD1)");
+    ASSERT_STR_EQ(CueBaseStem("Game.CUE").c_str(), "Game");
+
+    { std::ofstream(roms / "Game (CD1) (site).bin", std::ios::binary) << "data"; }
+    { std::ofstream(roms / "Other.bin", std::ios::binary) << "data"; } // not the only image
+    { std::ofstream(roms / "Game (CD1) (site).cue.cue") << "FILE \"Game (USA) (Disc 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"; }
+
+    std::string load, missing;
+    ASSERT_TRUE(CueResolveForLoad((roms / "Game (CD1) (site).cue.cue").string(), cache.string(), load, missing));
+    ASSERT_STR_EQ(missing.c_str(), "Game (USA) (Disc 1).bin");
+    ASSERT_TRUE(fs::path(load).parent_path() == cache);
+    std::ifstream fixed(load);
+    std::string first;
+    std::getline(fixed, first);
+    ASSERT_TRUE(first.find((roms / "Game (CD1) (site).bin").string()) != std::string::npos);
+    ASSERT_FALSE(fs::exists(roms / "karamelo_fixed.cue"));
+
+    // A good cue loads as is
+    { std::ofstream(roms / "Good.cue") << "FILE \"Other.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"; }
+    ASSERT_TRUE(CueResolveForLoad((roms / "Good.cue").string(), cache.string(), load, missing));
+    ASSERT_STR_EQ(load.c_str(), (roms / "Good.cue").string().c_str());
+
+    // Nothing to repair with: fails and names the missing file
+    { std::ofstream(roms / "Lost.cue") << "FILE \"Gone.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n"; }
+    ASSERT_FALSE(CueResolveForLoad((roms / "Lost.cue").string(), cache.string(), load, missing));
+    ASSERT_STR_EQ(missing.c_str(), "Gone.bin");
+
+    fixed.close();
+    fs::remove_all(root, ec);
+}
+
+TEST_CASE(ZeeboModuleIdAndPhoneTable)
+{
+	namespace fs = std::filesystem;
+	fs::path dir = fs::temp_directory_path() / "karamelo_zeebo_module_test";
+	std::error_code ec;
+	fs::remove_all(dir, ec);
+	fs::create_directories(dir, ec);
+
+	// A minimal stored .zip holding one empty entry, "Rally/mif/278282.mif":
+	// local header, central directory, end of central directory.
+	auto put16 = [](std::string& b, unsigned v) { b += (char)(v & 0xFF); b += (char)((v >> 8) & 0xFF); };
+	auto put32 = [&](std::string& b, unsigned v) { put16(b, v & 0xFFFF); put16(b, v >> 16); };
+	const std::string name = "Rally/mif/278282.mif";
+	std::string z;
+	put32(z, 0x04034b50); put16(z, 20); put16(z, 0); put16(z, 0); put16(z, 0); put16(z, 0);
+	put32(z, 0); put32(z, 0); put32(z, 0); put16(z, (unsigned)name.size()); put16(z, 0); z += name;
+	const unsigned cd_off = (unsigned)z.size();
+	put32(z, 0x02014b50); put16(z, 20); put16(z, 20); put16(z, 0); put16(z, 0); put16(z, 0); put16(z, 0);
+	put32(z, 0); put32(z, 0); put32(z, 0); put16(z, (unsigned)name.size()); put16(z, 0); put16(z, 0);
+	put16(z, 0); put16(z, 0); put32(z, 0); put32(z, 0); z += name;
+	const unsigned cd_size = (unsigned)z.size() - cd_off;
+	put32(z, 0x06054b50); put16(z, 0); put16(z, 0); put16(z, 1); put16(z, 1);
+	put32(z, cd_size); put32(z, cd_off); put16(z, 0);
+	{
+		std::ofstream out(dir / "Qualquer Nome.zip", std::ios::binary);
+		out.write(z.data(), (std::streamsize)z.size());
+	}
+	ASSERT_EQ(278282u, ZeeboModuleIdForPath((dir / "Qualquer Nome.zip").string()));
+
+	// A loose .mod is named by its mod/<id>/ folder.
+	ASSERT_EQ(277380u, ZeeboModuleIdForPath((dir / "mod" / "277380" / "gof.mod").string()));
+	ASSERT_EQ(0u, ZeeboModuleIdForPath((dir / "nada.7z").string()));
+	ASSERT_EQ(0u, ZeeboModuleIdForPath((dir / "faltando.zip").string()));
+
+	unsigned w = 0, h = 0;
+	ASSERT_TRUE(ZeeboKnownPhoneSize(278282, &w, &h)); // Rally Master Pro
+	ASSERT_EQ(480u, w);
+	ASSERT_EQ(320u, h);
+	ASSERT_TRUE(ZeeboKnownPhoneSize(277380, &w, &h)); // Galaxy on Fire
+	ASSERT_TRUE(ZeeboKnownPhoneSize(280394, &w, &h)); // Reckless Racing
+	ASSERT_FALSE(ZeeboKnownPhoneSize(276152, &w, &h)); // Ridge Racer: whole screen
+
+	fs::remove_all(dir, ec);
 }

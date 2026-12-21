@@ -92,6 +92,64 @@ int FramePeriodsForAudio(double samples, double samples_per_frame, double* carry
 	return periods;
 }
 
+int FindPhoneArea(const unsigned* fb, unsigned w, unsigned h,
+                  unsigned* out_w, unsigned* out_h)
+{
+	if (!fb || w != 640 || h != 480) return 0;
+	// Phone screens of the period, largest first: the biggest one whose
+	// outside is flat wins, so a 480x320 game is not cut to 400x240.
+	static const unsigned kSizes[][2] = {
+		{ 480, 320 }, { 320, 480 }, { 320, 400 }, { 400, 240 }, { 240, 400 },
+		{ 320, 240 }, { 240, 320 }, { 176, 220 }, { 176, 208 }, { 128, 160 }
+	};
+	const unsigned kRgb = 0x00FFFFFFu;
+	const unsigned bg = fb[(size_t)w * h - 1] & kRgb;
+	for (const auto& size : kSizes)
+	{
+		const unsigned cw = size[0], ch = size[1];
+		bool outside_flat = true;
+		for (unsigned y = 0; y < h && outside_flat; y++)
+		{
+			const unsigned* row = fb + (size_t)y * w;
+			for (unsigned x = (y < ch ? cw : 0); x < w; x++)
+				if ((row[x] & kRgb) != bg) { outside_flat = false; break; }
+		}
+		if (!outside_flat) continue;
+		// The game itself must have drawn something there; a frame that is
+		// one colour throughout is a fade or a blank, not a phone game.
+		for (unsigned y = 0; y < ch; y++)
+		{
+			const unsigned* row = fb + (size_t)y * w;
+			for (unsigned x = 0; x < cw; x++)
+				if ((row[x] & kRgb) != bg)
+				{
+					if (out_w) *out_w = cw;
+					if (out_h) *out_h = ch;
+					return 1;
+				}
+		}
+		return -1;
+	}
+	return 0;
+}
+
+bool ZeeboKnownPhoneSize(unsigned module_id, unsigned* out_w, unsigned* out_h)
+{
+	static const unsigned kGames[][3] = {
+		{ 278282, 480, 320 }, // Rally Master Pro
+		{ 277380, 480, 320 }, // Galaxy on Fire
+		{ 280394, 480, 320 }, // Reckless Racing
+	};
+	for (const auto& g : kGames)
+		if (g[0] == module_id)
+		{
+			if (out_w) *out_w = g[1];
+			if (out_h) *out_h = g[2];
+			return true;
+		}
+	return false;
+}
+
 int RingBufferOccupancy(int wp, int rp, int capacity)
 {
 	if (capacity <= 0) return 0;

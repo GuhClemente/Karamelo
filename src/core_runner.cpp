@@ -342,6 +342,26 @@ static void SetPortDevicesGuarded();
 // next retro_run - see CoreSetSaturn3DPad).
 static std::atomic<int>  s_saturn_3d_pad{ 0 };
 static std::atomic<int>  s_zeebo_pad{ 0 }; // 0=RetroPad, 1=Z-Pad, 2=Boomerang
+static bool s_loaded_core_is_zeebo = false; // set in CoreLoad, read on the core thread
+// The phone screen of the Zeebo game running now, from ZeeboKnownPhoneSize: set
+// when the game is loaded and again when the Z-Wheel opens another one (the
+// core only says so in its log). 0 = not a listed phone game.
+static std::atomic<unsigned> s_zeebo_known_w{ 0 }, s_zeebo_known_h{ 0 };
+static void ZeeboNoteGame(const std::string& path)
+{
+	unsigned w = 0, h = 0;
+	const unsigned id = ZeeboModuleIdForPath(path);
+	if (!ZeeboKnownPhoneSize(id, &w, &h)) { w = 0; h = 0; }
+	s_zeebo_known_w.store(w);
+	s_zeebo_known_h.store(h);
+	FILE* lf = fopen("karamelo.log", "a");
+	if (lf)
+	{
+		if (w) fprintf(lf, "[INFO] [ZEEBO] modulo %u: jogo de celular da tabela, tela %ux%u - recorte desde o 1o quadro\n", id, w, h);
+		else fprintf(lf, "[INFO] [ZEEBO] modulo %u: fora da tabela de jogos de celular\n", id);
+		fclose(lf);
+	}
+}
 static std::atomic<bool> s_port_devices_dirty{ false };
 
 // Reopening the running game with a "(Restart)" option applied, without losing
@@ -1726,6 +1746,24 @@ static std::atomic<long>        s_unmapped_log_count{ 0 };
 
 static void NoteCoreLogLine(const char* text)
 {
+	// The Z-Wheel opening a game, or a game ending back in the Z-Wheel: the
+	// running game changed inside the core without a new load.
+	if (s_loaded_core_is_zeebo)
+	{
+		const char* op = strstr(text, "; opening ");
+		if (op && strstr(text, "Zeebx:"))
+		{
+			std::string path(op + 10);
+			while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' ')) path.pop_back();
+			ZeeboNoteGame(path);
+		}
+		else if (strstr(text, "back to the Z-Wheel"))
+		{
+			s_zeebo_known_w.store(0);
+			s_zeebo_known_h.store(0);
+		}
+	}
+
 	if (strstr(text, "unmapped memory"))
 		s_unmapped_log_count.fetch_add(1, std::memory_order_relaxed);
 
@@ -3087,6 +3125,51 @@ static void CB_VideoRefresh(const void* data, unsigned width, unsigned height, s
 				dst_fb[y * width + x] = (r << 16) | (g << 8) | b;
 			}
 			src_row += pitch;
+		}
+	}
+
+	// Zeebo phone games the Zeebx core does not know yet (Rally Master Pro,
+	// Galaxy on Fire, Reckless Racing) arrive as the console's 640x480 frame
+	// with the game in the top-left 480x320 and the rest one flat colour. The
+	// games in ZeeboKnownPhoneSize are cut from their first frame. Any other
+	// game is only watched: guessing from the picture cut a full-screen Crash
+	// logo and flipped Turma da Monica in and out, so an unlisted game is never
+	// cut - the log names it, to be checked and added to the table.
+	if (s_loaded_core_is_zeebo)
+	{
+		static bool s_cutting = false, s_reported = false;
+		static int s_streak = 0;
+		static unsigned s_seen_w = 0, s_seen_h = 0;
+		static long s_last_diag = -1;
+		if (g_video_diag_frames < s_last_diag) { s_cutting = false; s_reported = false; s_streak = 0; s_seen_w = s_seen_h = 0; } // new game
+		s_last_diag = g_video_diag_frames;
+		const unsigned kw = s_zeebo_known_w.load(), kh = s_zeebo_known_h.load();
+		if (kw && width == 640 && height == 480 && kw <= width && kh <= height)
+		{
+			if (!s_cutting)
+				CoreLogPrintf(RETRO_LOG_INFO, "[ZEEBO] recortando %ux%u (tabela)", kw, kh);
+			s_cutting = true;
+			for (unsigned y = 1; y < kh; y++)
+				memmove(dst_fb + (size_t)y * kw, dst_fb + (size_t)y * width, kw * sizeof(uint32_t));
+			width = kw; height = kh;
+			core_fb_width = width; core_fb_height = height;
+		}
+		else
+		{
+			s_cutting = false;
+			// Watch only, every 10th frame, and say it once per game.
+			if (!kw && !s_reported && (g_video_diag_frames % 10) == 0)
+			{
+				unsigned pw = 0, ph = 0;
+				const int found = FindPhoneArea(dst_fb, width, height, &pw, &ph);
+				if (found > 0 && pw == s_seen_w && ph == s_seen_h) s_streak++;
+				else if (found >= 0) { s_seen_w = found > 0 ? pw : 0; s_seen_h = found > 0 ? ph : 0; s_streak = found > 0 ? 1 : 0; }
+				if (s_streak >= 30) // ~5 s in the corner
+				{
+					s_reported = true;
+					CoreLogPrintf(RETRO_LOG_INFO, "[ZEEBO] possivel jogo de celular fora da tabela: so %ux%u do quadro %ux%u tem imagem ha 5 s (nao recortado; confira e acrescente em ZeeboKnownPhoneSize)", pw, ph, width, height);
+				}
+			}
 		}
 	}
 
@@ -4483,6 +4566,10 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 	std::transform(rom_stem.begin(), rom_stem.end(), rom_stem.begin(), ::tolower);
 	std::string rom_ext = fs::path(rom_path).extension().string();
 	std::transform(rom_ext.begin(), rom_ext.end(), rom_ext.begin(), ::tolower);
+	s_zeebo_known_w.store(0);
+	s_zeebo_known_h.store(0);
+	if (core_dll.find("zeebo") != std::string::npos || core_dll.find("zeebx") != std::string::npos)
+		ZeeboNoteGame(rom_path);
 
 	const bool is_wrapped_chd = (rom_stem.find("-chd") != std::string::npos || rom_stem.find("_chd") != std::string::npos);
 
@@ -5683,6 +5770,7 @@ static bool CoreLoad(const char* core_dll_path)
 	s_keypad_arrow_bridge = s_loaded_core_path.find("pc98") != std::string::npos ||
 	                        s_loaded_core_path.find("fmtowns") != std::string::npos;
 	InterlockedExchange(&g_core_reads_mouse, 0);
+	s_loaded_core_is_zeebo = (strstr(core_dll_path, "zeebo") != NULL) || (strstr(core_dll_path, "zeebx") != NULL);
 	s_loaded_core_is_pcsx2 = (strstr(core_dll_path, "pcsx2") != NULL) ||
 	                         (strstr(core_dll_path, "ps2") != NULL && strstr(core_dll_path, "play") == NULL);
 	bool is_ps2_family = s_loaded_core_is_pcsx2 || (strstr(core_dll_path, "play") != NULL);
@@ -5814,6 +5902,25 @@ static bool CoreLoad(const char* core_dll_path)
 	return true;
 }
 
+// Any of the BIOS files Beetle PSX boots with (any letter case:
+// SCPH5500.BIN is as good as scph5500.bin). Only then is a refused disc the
+// BIOS's fault.
+static bool PsxBiosPresent()
+{
+	for (const char* dir : { "bios", "app/bios" }) // the two the core's system dir can be
+	{
+		std::error_code ec;
+		for (const auto& e : fs::directory_iterator(dir, ec))
+		{
+			std::string n = e.path().filename().string();
+			std::transform(n.begin(), n.end(), n.begin(), ::tolower);
+			if (n == "scph5500.bin" || n == "scph5501.bin" || n == "scph5502.bin")
+				return true;
+		}
+	}
+	return false;
+}
+
 static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 {
 	if (!is_core_loaded) return false;
@@ -5879,6 +5986,27 @@ static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 
 	struct retro_game_info game_info = { 0 };
 	std::string abs_rom_path = fs::absolute(p).string();
+
+	// A cue whose track file is missing (a download renamed after its cue was
+	// written) makes the core refuse the disc. Load a corrected copy from the
+	// cache when the image can be found; otherwise say which file is missing,
+	// instead of the generic failure that blames the BIOS.
+	std::string cue_missing_file;
+	if (ext == ".cue")
+	{
+		std::string load_path;
+		if (CueResolveForLoad(abs_rom_path, "cache/cue", load_path, cue_missing_file))
+		{
+			if (load_path != abs_rom_path)
+				CoreLogPrintf(RETRO_LOG_WARN, "[CoreRunner] cue names missing '%s'; loading corrected copy %s",
+					cue_missing_file.c_str(), load_path.c_str());
+			abs_rom_path = fs::absolute(load_path).string();
+			cue_missing_file.clear();
+		}
+		else
+			CoreLogPrintf(RETRO_LOG_ERROR, "[CoreRunner] cue names missing file '%s': %s",
+				cue_missing_file.c_str(), abs_rom_path.c_str());
+	}
 	game_info.path = abs_rom_path.c_str();
 
 	// A previous game's buffer must never outlive its own unload; if anything
@@ -5954,7 +6082,7 @@ static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 				needed = Tr("bios_CD_U.bin (ou _E/_J)", "bios_CD_U.bin (or _E/_J)");
 			else if (strstr(sys, "TurboGrafx") || strstr(sys, "PC Engine"))
 				needed = "syscard3.pce";
-			else if (strstr(sys, "PlayStation"))
+			else if (strstr(sys, "PlayStation") && !PsxBiosPresent())
 				needed = Tr("scph5501.bin (ou 5500/5502)", "scph5501.bin (or 5500/5502)");
 			else if (strstr(sys, "Saturn"))
 				needed = "sega_101.bin / mpr-17933.bin";
@@ -5968,7 +6096,14 @@ static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 			else if ((strstr(sys, "Arcade") && s_core_runs_span_frames) || strstr(sys, "Dreamcast"))
 				needed = "naomi.zip / awbios.zip (Naomi/Atomiswave)";
 
-			if (strstr(sys, "Dreamcast") || strstr(sys, "GameCube"))
+			if (!cue_missing_file.empty())
+			{
+				char msg[192];
+				snprintf(msg, sizeof(msg), Tr("O .CUE APONTA PARA UM ARQUIVO QUE NAO EXISTE: %s", "THE .CUE NAMES A FILE THAT DOES NOT EXIST: %s"),
+					cue_missing_file.c_str());
+				CoreSetToast(msg, 360);
+			}
+			else if (strstr(sys, "Dreamcast") || strstr(sys, "GameCube"))
 			{
 				CoreSetToast(Tr("MUDE O DRIVER DE VIDEO PARA OPENGL EM CONFIGURACOES > VIDEO", "SWITCH VIDEO DRIVER TO OPENGL IN SETTINGS > VIDEO"), 300);
 			}
@@ -6576,6 +6711,7 @@ static void CoreUnload()
 
 	ResetCoreFunctionPointers();
 	s_loaded_core_is_pcsx2 = false;
+	s_loaded_core_is_zeebo = false;
 	s_loaded_core_path.clear();
 	s_core_refused_game = false;
 	s_core_is_current_mame = false;

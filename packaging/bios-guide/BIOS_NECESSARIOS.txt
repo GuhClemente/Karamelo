@@ -241,6 +241,17 @@ OPCIONAL - a maioria dos jogos funciona sem, so amplia compatibilidade
   So precisa de ROMs extras (em app/bios/fuse/) se for emular os clones
   russos Pentagon ou Scorpion - nao e o caso normal de uso.
 
+[TecToy Zeebo] cores/zeebo.dll (Zeebx)
+  Status: sem BIOS (o BREW 4.0.2 e reimplementado em HLE), MAS precisa da
+  fonte do sistema para os jogos escreverem na tela:
+    tectoy.ttf   em app/bios/zeebx/aparelho/shared/fonts/
+  Sem ela muitos jogos nao desenham texto nenhum (ex.: Double Dragon).
+  A fonte e da TecToy e nao vem com o emulador. Ela esta dentro do pacote
+  do Z-Wheel (o sistema do console): com o .zip do Z-Wheel em
+  roms/Zeebo/ e aberto uma vez, o core instala a fonte sozinho.
+  Opcional: SoundFont .sf2 em app/bios/zeebx/aparelho/soundfonts/ (musica
+  MIDI com amostras no lugar da wavetable).
+
 [Arcade - FinalBurn Neo] cores/arcade_fbneo.dll
   Status: PARCIAL
   neogeo.zip (compartilhado com o NeoGeo AES/MVS) cobre os jogos de
@@ -253,10 +264,8 @@ OPCIONAL - a maioria dos jogos funciona sem, so amplia compatibilidade
 NAO PRECISA DE BIOS NENHUMA (nada a fazer)
 --------------------------------------------------------------------------
 32X, Atari 2600, Nintendo 64 (todos os 3 cores: Gopher64/ParaLLEl/
-Mupen64Plus-Next), DOSBox Pure, Jaguar, Neo Geo Pocket, WonderSwan, Zeebo
-(Zeebx - HLE Qualcomm BREW 4.0.2; SoundFont .sf2 opcional em
-app/bios/zeebx/aparelho/soundfonts/), Genesis/Mega Drive (cartucho), NES,
-SNES, Game Boy/Color, Game Boy Advance, MAME 2003/2010 (sem BIOS fixa de
+Mupen64Plus-Next), DOSBox Pure, Jaguar, Neo Geo Pocket, WonderSwan,
+Genesis/Mega Drive (cartucho), NES, SNES, Game Boy/Color, Game Boy Advance, MAME 2003/2010 (sem BIOS fixa de
 sistema - depende do romset de cada jogo).
 
 [GameCube] cores/gamecube.dll (Dolphin)

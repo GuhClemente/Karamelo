@@ -44,4 +44,26 @@ int FramePeriodsForAudio(double samples, double samples_per_frame, double* carry
 int RingBufferOccupancy(int wp, int rp, int capacity);
 int RingBufferTrimReadPos(int wp, int rp, int capacity, int keep_frames);
 
+// A phone game on the Zeebo (Rally Master Pro, Galaxy on Fire, Reckless
+// Racing: 480x320) draws only the top-left corner of the console's 640x480
+// frame and leaves the rest one flat colour - white, near-white or black -
+// because the Zeebx core only knows the phone size of the games on its own
+// list. This finds that corner: the largest known phone size anchored at
+// (0,0) whose outside is entirely the colour of the bottom-right pixel while
+// the inside is not. `fb` holds w*h pixels as 0x??RRGGBB (top byte ignored).
+// Returns 1 and the size when found, 0 when the frame uses the whole screen,
+// and -1 when the frame is a single colour (a fade: says nothing either way).
+int FindPhoneArea(const unsigned* fb, unsigned w, unsigned h,
+                  unsigned* out_w, unsigned* out_h);
+
+// Zeebo phone games the Zeebx core does not know yet, by the BREW module id
+// every package carries (mif/<id>.mif, mod/<id>/ - the same in any copy, and
+// whatever the .zip is renamed to). The phone screen they draw in the corner
+// of the 640x480 frame, measured on each game here. A known game is cut from
+// its first frame, title screens included; for one not listed, FindPhoneArea
+// only reports it in the log (it is never cut on a guess). Only landscape
+// 480x320 games: a portrait one (Quake, 320x480) would be stretched to 4:3.
+// Remove an entry once Zeebx lists the game itself.
+bool ZeeboKnownPhoneSize(unsigned module_id, unsigned* out_w, unsigned* out_h);
+
 #endif

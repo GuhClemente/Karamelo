@@ -3210,12 +3210,13 @@ Novidades para o jogador:
 ## 84. Versão 0.991 — TecToy Zeebo (38º Sistema / 43º Motor)
 
 **Estado**: preparada no código em 21/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.991`).
-Contagens: **38 sistemas, 43 motores; 117 ports — 117 Windows 🪟, 75 Linux 🐧, 54 macOS 🍎**.
+Contagens: **38 sistemas, 43 motores; 118 ports — 118 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎**.
 
 Novidades para o jogador:
 
-- **TecToy Zeebo (novo sistema nativo nas 3 plataformas — Windows x64, Linux x64 e macOS ARM64)**: integrado pelo motor open-source **[Zeebx (`ZeebxTeam/zeebx-emu`)](https://github.com/ZeebxTeam/zeebx-emu)** (`cores/zeebo.dll` / `.so` / `.dylib`, GPL-3.0).
-  - **Zero BIOS necessária**: reimplementa o Qualcomm BREW 4.0.2 em HLE (aceita opcionalmente um banco SoundFont `.sf2` em `bios/zeebx/aparelho/soundfonts/` para áudio MIDI com samples).
+- **Star Wars: Rogue Squadron III – Rebel Strike (Red Three)** em Ports & Recomp — [TypingTurtle/red_three](https://github.com/TypingTurtle/red_three) (MIT) — 🪟🐧. Recompilação estática nativa de GameCube (`GLRE64`), 60 FPS, até 4K, widescreen 16:9, co-op/versus split-screen 2P, pular cutscenes segurando B e aba de cheats. Usa a imagem do disco do próprio jogador (`.iso`, `.gcm`, `.ciso`, `.rvz` ou `.wia`).
+- **TecToy Zeebo (novo sistema nativo nas 3 plataformas — Windows x64, Linux x64 e macOS ARM64)**: integrado pelo motor open-source **[Zeebx (`ZeebxTeam/zeebx-emu`)](https://github.com/ZeebxTeam/zeebx-emu)** (`cores/zeebo.dll` / `.so` / `.dylib`, GPL-2.0).
+  - **Sem BIOS**: reimplementa o Qualcomm BREW 4.0.2 em HLE. **Mas precisa da fonte do sistema `tectoy.ttf`**: sem ela muitos jogos não desenham texto nenhum (ex.: Double Dragon). A fonte é da TecToy, não acompanha o emulador e vem no pacote do **Z-Wheel** — com o `.zip` do Z-Wheel em `roms/Zeebo/` e aberto uma vez, o core a instala sozinho em `bios/zeebx/aparelho/shared/fonts/`. Opcional: SoundFont `.sf2` em `bios/zeebx/aparelho/soundfonts/` para áudio MIDI com samples.
   - **Formatos diretos**: abre pacotes `.zip`, `.7z` e módulos `.mod` diretamente em `roms/Zeebo/` sem extrair para cache, preservando o menu **Z-Wheel** com a coleção da pasta.
   - **Aceleração 3D OpenGL + fallback em Software**: suporta aumento de resolução interna 3D (`1x` a `4x`), anti-aliasing, filtro anisotrópico e save states.
   - **Controle Z-Pad & Boomerang (Giroscópio)**: seletor dedicado no menu OSD (`Controle Zeebo`: `Padrão`, `Z-Pad` ou `Boomerang (Gyro)` integrado ao cliente DSU UDP).
@@ -3228,12 +3229,12 @@ Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de
 |---|---|
 | **Contagem Oficial** | **38 Sistemas** / **43 Motores de Emulação** (`include/app_info.h`) |
 | **Nome do Sistema** | **TecToy Zeebo** (nome curto no menu OSD: `Zeebo`) |
-| **Motor Libretro** | **Zeebx** ([ZeebxTeam/zeebx-emu](https://github.com/ZeebxTeam/zeebx-emu), licença GPL-3.0) |
+| **Motor Libretro** | **Zeebx** ([ZeebxTeam/zeebx-emu](https://github.com/ZeebxTeam/zeebx-emu), licença GPL-2.0) |
 | **Arquivo do Core** | `cores/zeebo.dll` (Windows x64) · `cores/zeebo.so` (Linux x64) · `cores/zeebo.dylib` (macOS ARM64) |
 | **Pasta de Jogos (`roms/`)** | **`roms/Zeebo/`** |
 | **Extensões Aceitas** | **`.zip`**, **`.7z`** (pacote BREW completo com `mif/*.mif` + `mod/<id>/*.mod`, lido direto pelo core sem extrair) e **`.mod`** (com `.mif` ao lado) |
-| **Requisitos de BIOS (`bios/`)** | **🟢 Zero BIOS obrigatória** (HLE Qualcomm BREW 4.0.2 integrado ao core — entra na categoria *100% Plug & Play / Zero Configuração* do Guia de BIOS do site) |
+| **Requisitos de BIOS (`bios/`)** | **🟡 Sem BIOS, mas com asset de sistema** (HLE Qualcomm BREW 4.0.2 no core). Entra na categoria *BIOS Recomendada / Assets de Sistema* do Guia de BIOS do site, **não** em *Zero Configuração*: precisa da fonte `tectoy.ttf` (TecToy, vem no pacote do Z-Wheel) em `bios/zeebx/aparelho/shared/fonts/`, ou do `.zip` do Z-Wheel em `roms/Zeebo/` aberto uma vez |
 | **Pasta Opcional de SoundFont** | **`bios/zeebx/aparelho/soundfonts/`** (aceita arquivos **`.sf2`** opcionais para síntese MIDI com amostras no lugar da wavetable padrão) |
-| **Saves & Save States** | `saves/zeebx/saves/` (dados internos BREW) e `saves/Zeebo/<Jogo>.state0..9` (10 slots de Save State do Karamelo) |
-| **Upload via Web Studio LAN** | Liberado para o destino `Zeebo` (`.zip`, `.7z`, `.mod`, `.mif`) e `bios/zeebx/aparelho/soundfonts` (`.sf2`) |
+| **Saves & Save States** | `saves/Zeebo/zeebx/saves/` (dados internos BREW) e `saves/Zeebo/<Jogo>.state0..9` (10 slots de Save State do Karamelo) |
+| **Upload via Web Studio LAN** | Liberado para o destino `Zeebo` (`.zip`, `.7z`, `.mod`, `.mif`) `bios/zeebx/aparelho/soundfonts` (`.sf2`) e `bios/zeebx/aparelho/shared/fonts` (`.ttf`) |
 | **Dica da Z-Wheel para o Guia** | Manter os jogos `.zip`/`.7z` juntos dentro de `roms/Zeebo/` faz o menu original **Z-Wheel** do console listar automaticamente toda a coleção do jogador |

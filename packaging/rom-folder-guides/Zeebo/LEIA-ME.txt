@@ -9,8 +9,15 @@ Formatos aceitos nesta pasta:
   ou .mod (acompanhado do .mif e recursos do jogo na mesma pasta).
 
 BIOS / firmware:
-  Nenhuma BIOS necessaria! O motor Zeebx reimplementa o ambiente Qualcomm
+  Nenhuma BIOS necessaria: o motor Zeebx reimplementa o ambiente Qualcomm
   BREW 4.0.2 em HLE.
+
+  IMPORTANTE - fonte do sistema (tectoy.ttf):
+  Sem ela muitos jogos nao desenham texto nenhum (ex.: Double Dragon).
+  A fonte e da TecToy e nao vem com o emulador. Ela esta dentro do pacote
+  do Z-Wheel: coloque o .zip do Z-Wheel nesta pasta e abra-o uma vez, que
+  o core instala a fonte sozinho. Ou copie o tectoy.ttf para
+  app/bios/zeebx/aparelho/shared/fonts/
   Opcional (MIDI com banco de amostras): coloque um SoundFont (.sf2) em
   app/bios/zeebx/aparelho/soundfonts/ se desejar substituir a wavetable padrao.
 

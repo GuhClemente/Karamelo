@@ -4,6 +4,7 @@
 #include "netplay.h"
 #include "core_runner.h"
 #include "menu.h"
+#include <chrono>
 #include <iterator>
 #include "cloud_sync.h"
 #include "tray_manager.h"
@@ -143,7 +144,7 @@ bool WebAdminIsAllowedTargetSystem(const std::string& system_dir)
 		"PSX", "PS2", "PSP", "Arcade", "NeoGeo", "NeoGeoCD", "PCEngine", "PCFX",
 		"Atari2600", "Atari5200", "Atari7800", "Lynx", "Jaguar", "ColecoVision",
 		"WonderSwan", "NGP", "3DO", "MSX", "Amiga", "C64", "ZXSpectrum", "DOS",
-		"FMTowns", "PC98", "Zeebo", "bios/zeebx", "bios/zeebx/aparelho/soundfonts",
+		"FMTowns", "PC98", "Zeebo", "bios/zeebx", "bios/zeebx/aparelho/soundfonts", "bios/zeebx/aparelho/shared/fonts",
 		"PlayStation", "PlayStation2", "Nintendo64", "GameBoy", "TurboGrafx16",
 		"Wii", "Vectrex", "VirtualBoy", "Ports", "ports"
 	};
@@ -173,7 +174,7 @@ bool WebAdminIsAllowedUploadExtension(const std::string& filename)
 		".cso", ".zip", ".7z", ".rar", ".pce", ".rom", ".img", ".col", ".lnx",
 		".j64", ".jag", ".ws", ".wsc", ".ngp", ".ngc", ".mx1", ".mx2", ".dsk",
 		".adf", ".d64", ".prg", ".tap", ".tzx", ".z80", ".sna", ".hdi", ".fdi",
-		".d88", ".mec", ".nvm", ".mod", ".mif", ".sf2", ".bmp", ".wav"
+		".d88", ".mec", ".nvm", ".mod", ".mif", ".sf2", ".ttf", ".bmp", ".wav"
 	};
 
 	for (const char* a : kAllowedExts)
@@ -552,7 +553,7 @@ static std::string WebAdminBuildStatusJson(const std::string& csrf_token = "")
 	ss << ",\"arch\":" << JsonQuote(APP_ARCH);
 	ss << ",\"systems_count\":" << APP_SYSTEM_COUNT;
 	ss << ",\"core_engines\":" << APP_CORE_ENGINES;
-	ss << ",\"ports_count\":117";
+	ss << ",\"ports_count\":118";
 
 	bool running = (g_hooks.is_running ? g_hooks.is_running() : false);
 	ss << ",\"game_running\":" << (running ? "true" : "false");
@@ -1870,7 +1871,7 @@ input:checked + .slider:before {
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">)raw" << APP_SYSTEM_COUNT << R"raw( Sistemas Retrô</div>
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">)raw" << APP_CORE_ENGINES << R"raw( Motores Libretro</div>
-            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">117 PC Ports &amp; Recompilados</div>
+            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">118 PC Ports &amp; Recompilados</div>
           </div>
           <p class="card-desc">
             Arquitetura C++20 limpa (clean-room), inspirada no visual e OSD do MiSTer FPGA, porém 100% nativa para PC e dispositivos modernos.
@@ -1887,7 +1888,7 @@ input:checked + .slider:before {
 	h << R"raw(            </div>
             <div class="eco-card">
               <h4><span>🐧 Linux (x86_64 / Deck)</span><span class="badge badge-ok">Pronto</span></h4>
-              <p>SDL3 nativo, OpenGL, PipeWire/ALSA, 75 PC Ports nativos ELF64, pronto para Steam Deck e mini PCs de sala de estar.</p>
+              <p>SDL3 nativo, OpenGL, PipeWire/ALSA, 76 PC Ports nativos ELF64, pronto para Steam Deck e mini PCs de sala de estar.</p>
             </div>
             <div class="eco-card">
               <h4><span>📀 Karamelo OS (Console &amp; Stream)</span><span class="badge badge-ok">Pronto</span></h4>
@@ -2643,6 +2644,40 @@ static void SendHttpResponse(
 	}
 }
 
+// Answer a request we refuse before reading its body (no session, too big,
+// headers too long) without the client losing the answer. Closing a socket
+// that still has unread data makes the OS send a reset, and the browser then
+// reports a network error instead of the 401/413 - "upload failed" instead of
+// "log in again". So: answer, stop sending, read what the client was still
+// sending and throw it away (nothing is kept - the point of refusing early),
+// for at most 2 s, and only then let the caller close.
+static void SendRejectAndDrain(
+#ifdef _WIN32
+	SOCKET cli,
+#else
+	int cli,
+#endif
+	const char* status,
+	const std::string& body)
+{
+	SendHttpResponse(cli, status, "application/json", body);
+#ifdef _WIN32
+	shutdown(cli, SD_SEND);
+	DWORD slice = 200;
+#else
+	shutdown(cli, SHUT_WR);
+	timeval slice{ 0, 200000 };
+#endif
+	setsockopt(cli, SOL_SOCKET, SO_RCVTIMEO, (const char*)&slice, sizeof(slice));
+	const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+	char sink[4096];
+	while (std::chrono::steady_clock::now() < until)
+	{
+		int n = recv(cli, sink, sizeof(sink), 0);
+		if (n <= 0) break; // client done (0), or quiet for 200 ms / error
+	}
+}
+
 static void HandleClientConnection(
 #ifdef _WIN32
 	SOCKET cli
@@ -2688,7 +2723,7 @@ static void HandleClientConnection(
 			header_end = req.find("\r\n\r\n");
 			if (header_end == std::string::npos && req.size() > kMaxHeaderBytes)
 			{
-				SendHttpResponse(cli, "431 Request Header Fields Too Large", "application/json", "{\"error\":\"headers_too_large\"}");
+				SendRejectAndDrain(cli, "431 Request Header Fields Too Large", "{\"error\":\"headers_too_large\"}");
 				return;
 			}
 			if (header_end != std::string::npos)
@@ -2706,7 +2741,7 @@ static void HandleClientConnection(
 					}
 					if (parsed > 64LL * 1024LL * 1024LL)
 					{
-						SendHttpResponse(cli, "413 Payload Too Large", "application/json", "{\"error\":\"file_too_large\"}");
+						SendRejectAndDrain(cli, "413 Payload Too Large", "{\"error\":\"file_too_large\"}");
 						return;
 					}
 					content_len = (size_t)parsed;
@@ -2724,7 +2759,7 @@ static void HandleClientConnection(
 						}
 						if (!pre_ok)
 						{
-							SendHttpResponse(cli, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
+							SendRejectAndDrain(cli, "401 Unauthorized", "{\"error\":\"unauthorized\"}");
 							return;
 						}
 					}

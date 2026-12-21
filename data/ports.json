@@ -1,5 +1,5 @@
 {
-  "catalog_version": 24,
+  "catalog_version": 25,
   "ports": [
     {
       "id": "DrMario64",
@@ -2593,6 +2593,21 @@
       },
       "detached_process": "pe2.exe",
       "notes": "Parasite Eve II (PS1 USA SLUS-01042/01055, optional Japan SLPS-02480/02481) static recompilation (psxrecomp) with HD backgrounds, PGXP and widescreen, by faligame. Binaries only: the repository holds no source code and names no license. The archive carries only the program: PE2Launcher is a setup wizard that checks the player's two USA discs (.cue/.bin, .chd or 2352-byte .iso) against Redump SHA-1, copies them into the game folder, installs the optional encrypted HD pack and then starts pe2. So Karamelo launches PE2Launcher and passes no disc; detached_process keeps Karamelo away until pe2.exe closes (Windows only; the Japanese engine runs as engine/pe2_jp and is not tracked). The Linux AppImage is left unpinned: it is read-only and the launcher installs the discs next to itself, so only the tar.gz is offered. Added 18/12/2026 against v0.1.0: Windows x64, Linux x86_64 and macOS universal."
+    },
+    {
+      "id": "RedThree",
+      "display_name": "Star Wars: Rogue Squadron III - Rebel Strike",
+      "origin": "gc",
+      "repo": "TypingTurtle/red_three",
+      "exe_hint": "red_three.exe",
+      "needs_rom": true,
+      "has_linux_build": true,
+      "release_tag": "v0.3.2",
+      "asset_sha256": {
+        "RedThree-linux-x64.zip": "770f91c1edb32230b014bb1ddce95958981946b1b1a532704a325ef06521bd37",
+        "RedThree-windows-x64.zip": "d6c5eeec080f968c5ed5cf2adecc92df123df74fc14714cbca124d60d7fad87a"
+      },
+      "notes": "Star Wars: Rogue Squadron III - Rebel Strike (GameCube USA GLRE64) native PC static recompilation (MIT, fork of Red Two) by TypingTurtle. 60 FPS, up to 4K, 16:9 widescreen, 2P split-screen co-op/versus, skip cutscenes (hold B), and passcode cheats tab. Asks for the player's own disc image (.iso/.gcm/.ciso/.rvz/.wia) on first launch and prepares shaders behind a progress screen. Added 21/12/2026 against v0.3.2: Windows x64 zip and Linux x64 zip (regional/VR/AppImage/Android variants left unpinned so the standard USA x64 build is always chosen)."
     }
   ]
 }

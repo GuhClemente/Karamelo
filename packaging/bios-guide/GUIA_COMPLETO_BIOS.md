@@ -39,8 +39,8 @@ dos aparelhos que você possui, é com você.
 | Status | Significado | Sistemas |
 | :--- | :--- | :--- |
 | 🔴 **Obrigatória (Bloqueante)** | O sistema **não inicia nenhum jogo** sem esses arquivos (ou fica sem textos/fontes legíveis). | 3DO, Atari 5200, Atari Lynx, PC-FX, ColecoVision, PS1, PS2, Saturn, Sega CD, PC Engine CD, NeoGeo CD, MSX, FM Towns, PC-98. |
-| 🟡 **Recomendada / Parcial** | O emulador funciona via HLE, mas a BIOS real traz som autêntico, animação de boot e 100% de compatibilidade. | Nintendo DS, Dreamcast/Naomi, NeoGeo AES/MVS, PSP, GameCube, 3DS (chaves AES), Amiga. |
-| 🟢 **Zero Configuração** | O core **não precisa de nenhuma BIOS externa** (arquivos embutidos ou cycle-accurate sem ROM). | SNES, Genesis (cartucho), NES, Game Boy, Game Boy Color, Game Boy Advance, N64, 32X, Atari 2600, Atari Jaguar, Neo Geo Pocket, WonderSwan, Zeebo, DOSBox Pure, C64, ZX Spectrum. |
+| 🟡 **Recomendada / Parcial** | O emulador funciona via HLE, mas a BIOS real traz som autêntico, animação de boot e 100% de compatibilidade. | Nintendo DS, Dreamcast/Naomi, NeoGeo AES/MVS, PSP, GameCube, 3DS (chaves AES), Amiga, Zeebo (fonte `tectoy.ttf`). |
+| 🟢 **Zero Configuração** | O core **não precisa de nenhuma BIOS externa** (arquivos embutidos ou cycle-accurate sem ROM). | SNES, Genesis (cartucho), NES, Game Boy, Game Boy Color, Game Boy Advance, N64, 32X, Atari 2600, Atari Jaguar, Neo Geo Pocket, WonderSwan, DOSBox Pure, C64, ZX Spectrum. |
 
 ---
 
@@ -80,6 +80,7 @@ dos aparelhos que você possui, é com você.
 | **Commodore Amiga** | `amiga.dll`<br>*(PUAE)* | `kick34005.A500` *(Kickstart 1.3)*<br>`kick40060.CD32` *(Kickstart CD32)*<br>`kick40060.CD32.ext` *(ROM estendida, **obrigatória** para CD32)*<br>`kick40068.A1200` *(Kickstart 3.1)* | `app/bios/` | O core possui fallback AROS embutido, mas Kickstarts originais garantem fidelidade sonora do chip Paula e sincronia AGA. **Jogos de CD32 (`.chd`/`.cue`) exigem o par `kick40060.CD32` + `kick40060.CD32.ext`** — só com o Kickstart, o core para na tela pedindo disquete. |
 | **Sega Master System / Game Gear** | `sms.dll`<br>*(Gearsystem)* | `bios_U.sms`<br>`bios_E.sms`<br>`bios_J.sms`<br>`bios.gg` | `app/bios/` | Opcional. Permite visualização do logo da SEGA e tela de abertura original. |
 | **Atari 7800** | `atari7800.dll`<br>*(ProSystem)* | `7800 BIOS (U).rom` | `app/bios/` | Opcional. MD5: `0763f1ffb006ddbe32e52d497ee848ae`. |
+| **TecToy Zeebo** | `zeebo.dll`<br>*(Zeebx)* | `tectoy.ttf` *(fonte do sistema)*<br>*(Opcional)* SoundFont `.sf2` | ⚠️ **`app/bios/zeebx/aparelho/shared/fonts/`**<br>`app/bios/zeebx/aparelho/soundfonts/` | O BREW é HLE (sem BIOS), mas **sem `tectoy.ttf` muitos jogos não desenham texto nenhum** (ex.: Double Dragon). A fonte é da TecToy, não acompanha o emulador e vem no pacote do **Z-Wheel**: com o `.zip` do Z-Wheel em `roms/Zeebo/` e aberto uma vez, o core a instala sozinho. O `.sf2` troca a wavetable MIDI por amostras. |
 | **Commodore 64 (C64)** | `c64.dll`<br>*(VICE)* | *(Opcional)* `JiffyDOS_C64.bin`<br>`JiffyDOS_1541-II.bin` | `app/bios/vice/` | O core já traz todo o kernel básico embutido. JiffyDOS acelera o acesso ao disco virtual. |
 
 ---
@@ -101,8 +102,7 @@ Estes sistemas funcionam **imediatamente**, basta selecionar a ROM ou jogo:
 11. **WonderSwan / WonderSwan Color** — *Mednafen Cygne*
 12. **PC-DOS** — *DOSBox Pure (Kernel DOS e BIOS de PC x86 integrados com montagem ZIP)*
 13. **Sinclair ZX Spectrum** — *Fuse (ROMs 48K/128K embutidas)*
-14. **TecToy Zeebo** — *Zeebx (HLE Qualcomm BREW 4.0.2; SoundFont `.sf2` opcional em `bios/zeebx/aparelho/soundfonts/`)*
-15. **Arcade (Capcom CPS1, CPS2, CPS3, etc.)** — *MAME (cada jogo traz suas ROMs no próprio .zip)*
+14. **Arcade (Capcom CPS1, CPS2, CPS3, etc.)** — *FinalBurn Neo (cada jogo traz suas ROMs no próprio .zip)*
 
 ---
 

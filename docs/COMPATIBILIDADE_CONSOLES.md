@@ -65,7 +65,7 @@ O **Karamelo** foi projetado em **C++20 puro com SDL3**, priorizando compilaçã
 
 ### 3.3 Nintendo Switch (2017) — 🚀 Plataforma de Destaque
 * O Switch reúne 4 GB de memória RAM, arquitetura ARM64 idêntica à do macOS e suporte nativo da comunidade (*devkitA64 / libnx*) para SDL3 e OpenGL 4.6/Vulkan.
-* O Karamelo opera no Switch em modo híbrido (720p na tela portátil e 1080p na Dock) rodando todos os 37 sistemas até PS1, N64, Dreamcast e PSP a 60 FPS cravados.
+* O Karamelo opera no Switch em modo híbrido (720p na tela portátil e 1080p na Dock) rodando todos os 38 sistemas até PS1, N64, Dreamcast e PSP a 60 FPS cravados.
 * *Detalhes completos:* Veja [docs/SWITCH.md](file:///c:/github/Karamelo/docs/SWITCH.md).
 
 ### 3.4 Portáteis Retrô Linux (Anbernic, Powkiddy, TrimUI) — 🟢 Grande Alcance

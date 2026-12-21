@@ -29,6 +29,7 @@
 #include "hw_render_vulkan.h"
 #include "hw_render_d3d11.h"
 #include "input_map.h"
+#include "archive_helper.h"
 #include "menu.h"
 #include "menu_nav.h"
 #include "karamelo_os.h"
@@ -3573,7 +3574,9 @@ void PopulateBrowse(const std::string &dirpath) {
           std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
           if (ext == ".cue" || ext == ".gdi" || ext == ".toc") {
-            std::string stem = entry.path().stem().string();
+            // "X.cue.cue" (as some download sites name them) hides "X.bin" too
+            std::string stem = ext == ".cue" ? CueBaseStem(entry.path().filename().string())
+                                             : entry.path().stem().string();
             std::string lower_stem = stem;
             std::transform(lower_stem.begin(), lower_stem.end(), lower_stem.begin(), ::tolower);
 

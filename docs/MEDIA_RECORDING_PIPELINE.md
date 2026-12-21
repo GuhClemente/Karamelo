@@ -2,7 +2,7 @@
 
 Este documento descreve a arquitetura, os scripts e os procedimentos para geração automatizada e padronizada de vídeos em alta definição e capturas para o **YouTube**, **Redes Sociais** e para o site oficial **karamelo-emu.com**.
 
-O pipeline foi projetado para operar de forma nativa e idêntica em **Windows (x64)**, **Linux (x86_64)** e **macOS (Apple Silicon ARM64)**, abrangendo todos os 42 motores de emulação e 37 sistemas do Karamelo.
+O pipeline foi projetado para operar de forma nativa e idêntica em **Windows (x64)**, **Linux (x86_64)** e **macOS (Apple Silicon ARM64)**, abrangendo todos os 43 motores de emulação e 38 sistemas do Karamelo.
 
 ---
 

@@ -192,9 +192,25 @@ static bool LineIsFileEntry(const std::string& line)
 	return line.compare(i, 4, "FILE") == 0;
 }
 
-static bool SanitizeCue(const fs::path& cue_path, std::string& out_cue_path)
+std::string CueBaseStem(const std::string& cue_filename)
+{
+	std::string name = fs::path(cue_filename).filename().string();
+	auto ends_cue = [](const std::string& n) {
+		return n.size() > 4 && ToLowerAscii(n.substr(n.size() - 4)) == ".cue";
+	};
+	// "X.cue" and the "X.cue.cue" some download sites ship both mean "X"
+	while (ends_cue(name)) name.resize(name.size() - 4);
+	return name;
+}
+
+// out_dir empty: the corrected copy goes beside the cue (an extracted archive
+// in the cache). Otherwise into out_dir, with every FILE as an absolute path,
+// so a cue in the user's own roms folder is never written to.
+static bool SanitizeCue(const fs::path& cue_path, std::string& out_cue_path,
+                        const fs::path& out_dir = fs::path(), std::string* out_missing = nullptr)
 {
 	out_cue_path = cue_path.string();
+	if (out_missing) out_missing->clear();
 
 	std::ifstream in(cue_path);
 	if (!in) return false;
@@ -240,13 +256,34 @@ static bool SanitizeCue(const fs::path& cue_path, std::string& out_cue_path)
 	{
 		std::string name = CueQuotedName(blocks[i][0]);
 		if (!name.empty() && fs::exists(dir / name)) continue;
+		if (out_missing && out_missing->empty()) *out_missing = name;
 
 		if (i == 0)
 		{
-			// Repair 1: find the one image file nothing else claims.
+			// Repair 1: the image named like the cue itself ("X.cue" -> "X.bin",
+			// a renamed download whose cue still names the original). Failing
+			// that, the one image file nothing else claims.
 			std::string candidate;
 			int candidate_count = 0;
 
+			const std::string base = ToLowerAscii(CueBaseStem(cue_path.filename().string()));
+			try
+			{
+				for (const auto& entry : fs::directory_iterator(dir))
+				{
+					if (entry.is_directory()) continue;
+					const std::string lower = ToLowerAscii(entry.path().filename().string());
+					if (lower == base + ".bin" || lower == base + ".img" || lower == base + ".iso")
+					{
+						candidate = entry.path().filename().string();
+						candidate_count = 1;
+						break;
+					}
+				}
+			}
+			catch (...) {}
+
+			if (candidate_count == 0)
 			try
 			{
 				for (const auto& entry : fs::directory_iterator(dir))
@@ -297,17 +334,46 @@ static bool SanitizeCue(const fs::path& cue_path, std::string& out_cue_path)
 	if (!modified) return true; // cue was fine as shipped
 	if (keep == 0) return false;
 
-	fs::path fixed = dir / "karamelo_fixed.cue";
+	fs::path fixed = out_dir.empty() ? dir / "karamelo_fixed.cue" : out_dir / cue_path.filename();
+	std::error_code mk_ec;
+	if (!out_dir.empty()) fs::create_directories(out_dir, mk_ec);
 	std::ofstream out(fixed, std::ios::binary);
 	if (!out) return false;
 
 	for (const auto& l : header) out << l << "\r\n";
 	for (size_t i = 0; i < keep; i++)
-		for (const auto& l : blocks[i]) out << l << "\r\n";
+		for (size_t j = 0; j < blocks[i].size(); j++)
+		{
+			std::string l = blocks[i][j];
+			if (j == 0 && !out_dir.empty())
+			{
+				const size_t q1 = l.find('"');
+				const size_t q2 = (q1 == std::string::npos) ? q1 : l.find('"', q1 + 1);
+				if (q2 != std::string::npos)
+					l = l.substr(0, q1 + 1) + fs::absolute(dir / l.substr(q1 + 1, q2 - q1 - 1)).string() + l.substr(q2);
+			}
+			out << l << "\r\n";
+		}
 	out.close();
 
 	out_cue_path = fixed.string();
 	return true;
+}
+
+bool CueResolveForLoad(const std::string& cue_path, const std::string& cache_dir,
+                       std::string& out_load_path, std::string& out_missing)
+{
+	out_load_path = cue_path;
+	out_missing.clear();
+	try
+	{
+		return SanitizeCue(fs::path(cue_path), out_load_path, fs::path(cache_dir), &out_missing);
+	}
+	catch (...)
+	{
+		out_load_path = cue_path;
+		return true; // let the core try it as is
+	}
 }
 
 bool ArchiveIsCompressed(const std::string& filepath)
@@ -1135,3 +1201,72 @@ bool ArchiveExtractRom(const std::string& archive_path, std::string& out_extract
 
 	return false;
 }
+
+static unsigned LeadingDigits(const std::string& s, size_t at, size_t* end = nullptr)
+{
+	unsigned v = 0; size_t i = at; int n = 0;
+	while (i < s.size() && s[i] >= '0' && s[i] <= '9' && n < 9) { v = v * 10 + (unsigned)(s[i] - '0'); i++; n++; }
+	if (end) *end = i;
+	return n ? v : 0;
+}
+
+unsigned ZeeboModuleIdForPath(const std::string& path)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path p(path);
+	const std::string ext = ToLowerAscii(p.extension().string());
+	if (ext == ".mod")
+	{
+		const std::string dir = p.parent_path().filename().string();
+		size_t end = 0;
+		const unsigned id = LeadingDigits(dir, 0, &end);
+		return (id && end == dir.size()) ? id : 0;
+	}
+	if (ext != ".zip") return 0;
+
+	std::ifstream f(p, std::ios::binary);
+	if (!f) return 0;
+	f.seekg(0, std::ios::end);
+	const std::streamoff size = f.tellg();
+	if (size < 22) return 0;
+	// End of central directory: the last 22 bytes, plus a comment of up to 64 KB.
+	const std::streamoff tail = size < 65557 ? size : 65557;
+	std::vector<unsigned char> t((size_t)tail);
+	f.seekg(size - tail);
+	if (!f.read((char*)t.data(), tail)) return 0;
+	auto u16 = [](const unsigned char* b) { return (unsigned)b[0] | ((unsigned)b[1] << 8); };
+	auto u32 = [](const unsigned char* b) { return (unsigned)b[0] | ((unsigned)b[1] << 8) | ((unsigned)b[2] << 16) | ((unsigned)b[3] << 24); };
+	long eocd = -1;
+	for (long i = (long)tail - 22; i >= 0; i--)
+		if (u32(&t[(size_t)i]) == 0x06054b50u) { eocd = i; break; }
+	if (eocd < 0) return 0;
+	const unsigned cd_size = u32(&t[(size_t)eocd + 12]);
+	const unsigned cd_off = u32(&t[(size_t)eocd + 16]);
+	if (cd_off == 0xFFFFFFFFu || cd_size > 16u * 1024u * 1024u || (std::streamoff)cd_off + cd_size > size) return 0;
+	std::vector<unsigned char> cd(cd_size);
+	f.seekg(cd_off);
+	if (!f.read((char*)cd.data(), cd_size)) return 0;
+	for (size_t i = 0; i + 46 <= cd.size();)
+	{
+		if (u32(&cd[i]) != 0x02014b50u) break;
+		const size_t name_len = u16(&cd[i + 28]), extra = u16(&cd[i + 30]), comment = u16(&cd[i + 32]);
+		if (i + 46 + name_len > cd.size()) break;
+		std::string name = ToLowerAscii(std::string((const char*)&cd[i + 46], name_len));
+		std::replace(name.begin(), name.end(), '\\', '/');
+		for (const char* key : { "mif/", "mod/" })
+		{
+			const size_t at = name.find(key);
+			if (at == std::string::npos || (at > 0 && name[at - 1] != '/')) continue;
+			size_t end = 0;
+			const unsigned id = LeadingDigits(name, at + 4, &end);
+			if (!id) continue;
+			if ((key[1] == 'i' && name.compare(end, std::string::npos, ".mif") == 0) ||
+			    (key[1] == 'o' && end < name.size() && name[end] == '/'))
+				return id;
+		}
+		i += 46 + name_len + extra + comment;
+	}
+	return 0;
+}
+
