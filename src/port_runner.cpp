@@ -390,7 +390,7 @@ static std::string FindBestExecutable(const std::string& dir) {
     for (const auto& sdir : subdirs) {
         std::string sname = ToLowerStr(sdir.filename().string());
         if (sname == "assets" || sname == "sound" || sname == "audio" || sname == "roms" ||
-            sname == "textures" || sname == "music" || sname == "data")
+            sname == "textures" || sname == "music" || sname == "data" || sname == "__macosx")
             continue;
 
         for (const auto& e : fs::directory_iterator(sdir, ec)) {
@@ -474,17 +474,48 @@ static std::string ResolvePortDir(const std::string& id) {
 // release zips copy the habit). Without flattening, ports/<id>/ would hold
 // only that one subfolder and every path this file assumes - exe, working
 // dir, auto-copied ROM - would be one level too shallow.
+static bool IsAppleMetadataEntry(const fs::path& p) {
+    std::string name = p.filename().string();
+    std::string lower = ToLowerStr(name);
+    return lower == "__macosx" || lower == ".ds_store" || name.rfind("._", 0) == 0;
+}
+
 static void FlattenSingleSubfolder(const std::string& dir) {
     std::error_code ec;
     std::vector<fs::path> entries;
-    for (const auto& e : fs::directory_iterator(dir, ec)) entries.push_back(e.path());
+    std::vector<fs::path> metadata;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (IsAppleMetadataEntry(e.path())) {
+            metadata.push_back(e.path());
+            continue;
+        }
+        entries.push_back(e.path());
+    }
+    for (const auto& m : metadata) {
+        std::error_code rec;
+        fs::remove_all(m, rec);
+    }
     if (ec || entries.size() != 1) return;
-    if (!fs::is_directory(entries[0], ec)) return;
+    if (fs::is_symlink(entries[0], ec) || !fs::is_directory(entries[0], ec)) return;
+    if (ToLowerStr(entries[0].extension().string()) == ".app") return;
 
     fs::path inner = entries[0];
+    std::vector<fs::path> inner_entries;
+    std::vector<fs::path> inner_metadata;
     for (const auto& e : fs::directory_iterator(inner, ec)) {
-        fs::path target = fs::path(dir) / e.path().filename();
-        fs::rename(e.path(), target, ec);
+        if (IsAppleMetadataEntry(e.path())) {
+            inner_metadata.push_back(e.path());
+            continue;
+        }
+        inner_entries.push_back(e.path());
+    }
+    for (const auto& m : inner_metadata) {
+        std::error_code rec;
+        fs::remove_all(m, rec);
+    }
+    for (const auto& p : inner_entries) {
+        fs::path target = fs::path(dir) / p.filename();
+        fs::rename(p, target, ec);
     }
     fs::remove(inner, ec);
 }

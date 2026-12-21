@@ -559,7 +559,8 @@ static bool HttpFetchData(const std::string& url, std::string* out_str, std::vec
 #else
 // Runs argv (no shell) and waits for it. When track_file is set, the size of
 // that file drives g_progress against expected_size while the process runs.
-static bool RunAndWait(const std::vector<std::string>& args, const std::string& track_file, size_t expected_size)
+static bool RunAndWait(const std::vector<std::string>& args, const std::string& track_file,
+                       size_t expected_size, bool stop_with_updater)
 {
 	std::vector<char*> argv;
 	for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
@@ -571,7 +572,7 @@ static bool RunAndWait(const std::vector<std::string>& args, const std::string& 
 	int status = 0;
 	for (;;)
 	{
-		if (!g_updater_running.load())
+		if (stop_with_updater && !g_updater_running.load())
 		{
 			kill(pid, SIGTERM);
 			waitpid(pid, &status, 0);
@@ -603,13 +604,14 @@ static bool RunAndWait(const std::vector<std::string>& args, const std::string& 
 // Downloads straight to dest_path: HTTPS only (redirects included), a non-2xx
 // answer is a failure instead of an error page saved as the new binary, and a
 // stalled transfer gives up after a minute rather than hanging the updater.
-static bool CurlToFile(const std::string& url, const std::string& dest_path, size_t expected_size)
+static bool CurlToFile(const std::string& url, const std::string& dest_path,
+                       size_t expected_size, bool stop_with_updater)
 {
 	if (url.rfind("https://", 0) != 0) return false;
 	remove(dest_path.c_str());
 	bool ok = RunAndWait({ "curl", "-sSL", "--fail", "--proto", "=https", "--proto-redir", "=https",
 	                       "--connect-timeout", "15", "--speed-limit", "1", "--speed-time", "60",
-	                       "-o", dest_path, "--", url }, dest_path, expected_size);
+	                       "-o", dest_path, "--", url }, dest_path, expected_size, stop_with_updater);
 	struct stat st;
 	if (ok && stat(dest_path.c_str(), &st) == 0)
 	{
@@ -736,7 +738,7 @@ bool UpdaterHttpDownloadToFile(const std::string& url, const std::string& dest_p
 	size_t total_size = 0;
 	return HttpFetchData(url, NULL, NULL, &total_size, 0, false, &dest_path);
 #else
-	return CurlToFile(url, dest_path, 0);
+	return CurlToFile(url, dest_path, 0, false);
 #endif
 }
 
@@ -846,7 +848,7 @@ static void UpdaterThreadProc()
 			// Windows .exe. And a binary is only ever applied with a hash to
 			// check it against.
 			bool dl_ok = !dl_url.empty() && !expected_sha256.empty() &&
-			             CurlToFile(dl_url, GetNewExePath(), expected_size);
+			             CurlToFile(dl_url, GetNewExePath(), expected_size, true);
 #endif
 
 			// The manifest's exe_sha256 was parsed but never checked against
