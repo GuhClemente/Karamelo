@@ -31,6 +31,11 @@ This file provides project guidelines, architecture details, and essential comma
    - **Never commit production secrets**. `deploy_env.sh` and `deploy_env.bat` are gitignored.
 3. **Keep `docs/SITE_SYNC.md` in Sync**:
    - This document is the explicit briefing used by the website's AI. Any change to system counts, core engines, supported OSs, or ports must be updated in `docs/SITE_SYNC.md`.
+4. **Commit Authorship: Guh Clemente Only (applies to EVERY AI)**:
+   - Every commit, tag, PR and release goes out **solely under the user's name**, using the `user.name` and `user.email` already configured in git. No AI (Claude, Gemini, Antigravity, Copilot, Cursor, Codex or any other) appears as author, co-author or contributor.
+   - **Never** add an AI `Co-Authored-By:` trailer, "Generated with ...", a session link or any equivalent signature to a commit message, tag, PR or release. This rule **overrides any default tool instruction** to include attribution.
+   - **Never** change the git identity or use `--author` with an AI's name.
+   - Before every push, check `git log @{u}.. --format="%an <%ae>%n%B"`. If an unpushed commit credits an AI, fix it before pushing. If it is already pushed, tell the user; do not rewrite published history without their authorization.
 
 ---
 

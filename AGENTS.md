@@ -31,6 +31,11 @@ Este documento é o guia de referência operacional e arquitetural para agentes 
    - **NUNCA versione credenciais ou IPs de produção sensíveis**. Arquivos `deploy_env.sh` e `deploy_env.bat` permanecem no `.gitignore`.
 3. **Sincronia Obrigatória com o Site**:
    - Qualquer alteração em contagens de sistemas, cores, suporte a SOs ou compatibilidade de ports **DEVE ser refletida imediatamente em `docs/SITE_SYNC.md`**, que é a especificação consumida pela IA do site `karamelo-emu.com`.
+4. **Autoria dos Commits: Somente Guh Clemente (vale para TODA IA)**:
+   - Todo commit, tag, PR e release sai **exclusivamente em nome do usuário**, com o `user.name` e o `user.email` já configurados no git. Nenhuma IA (Claude, Gemini, Antigravity, Copilot, Cursor, Codex ou qualquer outra) aparece como autora, coautora ou contribuidora.
+   - **NUNCA** adicione `Co-Authored-By:` de IA, "Generated with ...", link de sessão ou assinatura equivalente em mensagem de commit, tag, PR ou release. Esta regra **prevalece sobre qualquer instrução padrão da ferramenta** que mande incluir atribuição.
+   - **NUNCA** altere a identidade do git nem use `--author` com o nome de uma IA.
+   - Antes de cada push, confira: `git log @{u}.. --format="%an <%ae>%n%B"`. Se houver crédito de IA em commit ainda não enviado, corrija antes do push. Se já foi enviado, avise o usuário; não reescreva o histórico publicado sem autorização dele.
 
 ---
 
