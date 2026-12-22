@@ -3209,7 +3209,7 @@ Novidades para o jogador:
 
 ## 84. Versão 0.991 — TecToy Zeebo (38º Sistema / 43º Motor)
 
-**Estado**: preparada no código em 21/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.991`).
+**Estado**: publicada em produção em 22/12/2026 (**Windows**, **Linux**, **macOS** e ISOs **Karamelo OS Console / Stream v0.991** + guias em PDF `0.991`, já sincronizados com o app v0.991, `zeebo.so`, `roms/Zeebo/` e `76 ports` nativos Linux).
 Contagens: **38 sistemas, 43 motores; 119 ports — 119 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎** (com `Alien Trilogy: Enhanced Version` já adicionado no catálogo `v26` para a próxima release após a `v0.991`).
 
 Novidades para o jogador:
