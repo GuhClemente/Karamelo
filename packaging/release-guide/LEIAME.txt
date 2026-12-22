@@ -32,7 +32,7 @@
    - Computadores / Outros: DOSBox Pure, Amiga, C64, MSX, ZX Spectrum, FM Towns, PC-98,
      PC Engine / TG-16, PC-FX, 3DO, ColecoVision, WonderSwan, TecToy Zeebo.
 
-5. CATEGORIA "PORTS & RECOMP" (118 Ports Nativos de PC):
+5. CATEGORIA "PORTS & RECOMP" (119 Ports Nativos de PC):
    - Inclui OutRun (CannonBall DX), Zelda Ship of Harkinian (OoT),
      2 Ship 2 Harkinian (Majora), Castlevania Symphony of the Night,
      Sonic 3 A.I.R., Super Metroid Recomp, Dr. Mario 64 e muito mais.

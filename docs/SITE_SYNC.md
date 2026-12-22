@@ -3210,9 +3210,11 @@ Novidades para o jogador:
 ## 84. Versão 0.991 — TecToy Zeebo (38º Sistema / 43º Motor)
 
 **Estado**: preparada no código em 21/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.991`).
-Contagens: **38 sistemas, 43 motores; 118 ports — 118 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎**.
+Contagens: **38 sistemas, 43 motores; 119 ports — 119 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎** (com `Alien Trilogy: Enhanced Version` já adicionado no catálogo `v26` para a próxima release após a `v0.991`).
 
 Novidades para o jogador:
+
+- **Alien Trilogy: Enhanced Version** (próxima release / catálogo `v26`) em Ports & Recomp — [Atlantean98/Alien-Trilogy-Enhanced-Version](https://github.com/Atlantean98/Alien-Trilogy-Enhanced-Version) (MIT) — 🪟. Port nativo de Windows de *Alien Trilogy* (PS1, 1996) com lógica recuperada em C++, renderizadores DirectX 11/12, Vulkan e Software, modo Randomised, dificuldade Death March, co-op split-screen, modos Survival/Extermination, minimapa, cheats e suporte a Português do Brasil. Usa os dados do disco PS1 do próprio jogador (`.cue`/`.bin`). *(Projeto independente de fã; sem relação com a Definitive Edition oficial da Nightdive/Atari.)*
 
 - **Star Wars: Rogue Squadron III – Rebel Strike (Red Three)** em Ports & Recomp — [TypingTurtle/red_three](https://github.com/TypingTurtle/red_three) (MIT) — 🪟🐧. Recompilação estática nativa de GameCube (`GLRE64`), 60 FPS, até 4K, widescreen 16:9, co-op/versus split-screen 2P, pular cutscenes segurando B e aba de cheats. Usa a imagem do disco do próprio jogador (`.iso`, `.gcm`, `.ciso`, `.rvz` ou `.wia`).
 - **TecToy Zeebo (novo sistema nativo nas 3 plataformas — Windows x64, Linux x64 e macOS ARM64)**: integrado pelo motor open-source **[Zeebx (`ZeebxTeam/zeebx-emu`)](https://github.com/ZeebxTeam/zeebx-emu)** (`cores/zeebo.dll` / `.so` / `.dylib`, GPL-2.0).

@@ -553,7 +553,7 @@ static std::string WebAdminBuildStatusJson(const std::string& csrf_token = "")
 	ss << ",\"arch\":" << JsonQuote(APP_ARCH);
 	ss << ",\"systems_count\":" << APP_SYSTEM_COUNT;
 	ss << ",\"core_engines\":" << APP_CORE_ENGINES;
-	ss << ",\"ports_count\":118";
+	ss << ",\"ports_count\":119";
 
 	bool running = (g_hooks.is_running ? g_hooks.is_running() : false);
 	ss << ",\"game_running\":" << (running ? "true" : "false");
@@ -1871,7 +1871,7 @@ input:checked + .slider:before {
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;">
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">)raw" << APP_SYSTEM_COUNT << R"raw( Sistemas Retrô</div>
             <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">)raw" << APP_CORE_ENGINES << R"raw( Motores Libretro</div>
-            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">118 PC Ports &amp; Recompilados</div>
+            <div class="badge badge-gold" style="padding:6px 14px;font-size:12.5px;">119 PC Ports &amp; Recompilados</div>
           </div>
           <p class="card-desc">
             Arquitetura C++20 limpa (clean-room), inspirada no visual e OSD do MiSTer FPGA, porém 100% nativa para PC e dispositivos modernos.

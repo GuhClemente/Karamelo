@@ -1,5 +1,5 @@
 {
-  "catalog_version": 25,
+  "catalog_version": 26,
   "ports": [
     {
       "id": "DrMario64",
@@ -2608,6 +2608,18 @@
         "RedThree-windows-x64.zip": "d6c5eeec080f968c5ed5cf2adecc92df123df74fc14714cbca124d60d7fad87a"
       },
       "notes": "Star Wars: Rogue Squadron III - Rebel Strike (GameCube USA GLRE64) native PC static recompilation (MIT, fork of Red Two) by TypingTurtle. 60 FPS, up to 4K, 16:9 widescreen, 2P split-screen co-op/versus, skip cutscenes (hold B), and passcode cheats tab. Asks for the player's own disc image (.iso/.gcm/.ciso/.rvz/.wia) on first launch and prepares shaders behind a progress screen. Added 21/12/2026 against v0.3.2: Windows x64 zip and Linux x64 zip (regional/VR/AppImage/Android variants left unpinned so the standard USA x64 build is always chosen)."
+    },
+    {
+      "id": "AlienTrilogyEnhanced",
+      "display_name": "Alien Trilogy: Enhanced Version",
+      "origin": "ps1",
+      "repo": "Atlantean98/Alien-Trilogy-Enhanced-Version",
+      "needs_rom": true,
+      "release_tag": "v0.9.8-beta",
+      "asset_sha256": {
+        "Alien_Trilogy_Enhanced_Version_v0.9.8-beta.zip": "d953bbcd43b802bd9aceb50ae191a13921a74472a48607e727a233b2240ec20f"
+      },
+      "notes": "Alien Trilogy (PS1, 1996) native Windows port (MIT) by Atlantean / NobleElite (formerly Alien Trilogy: Remastered; unrelated to the official Nightdive/Atari Definitive Edition). Recovers the original game logic in C++ and runs on data imported from the player's own PS1 disc (.cue/.bin). Includes DirectX 11/12, Vulkan and Software renderers, Randomised mode, Death March difficulty, split-screen co-op, Survival/Extermination modes, minimap, cheats and Brazilian Portuguese support. Added 21/12/2026 against v0.9.8-beta (prerelease, Windows only)."
     }
   ]
 }
