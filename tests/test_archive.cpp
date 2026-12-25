@@ -334,5 +334,10 @@ TEST_CASE(ZeeboModuleIdAndPhoneTable)
 	ASSERT_TRUE(ZeeboKnownPhoneSize(280394, &w, &h)); // Reckless Racing
 	ASSERT_FALSE(ZeeboKnownPhoneSize(276152, &w, &h)); // Ridge Racer: whole screen
 
+	ASSERT_TRUE(ZeeboNeedsSoftwareRaster(276731));  // Tekken 2: fighter vanishes on the GPU
+	ASSERT_TRUE(ZeeboNeedsSoftwareRaster(274802));  // Quake: squeezed into half the screen on the GPU
+	ASSERT_FALSE(ZeeboNeedsSoftwareRaster(276153)); // Quake II: right on the GPU
+	ASSERT_FALSE(ZeeboNeedsSoftwareRaster(0));      // id not found
+
 	fs::remove_all(dir, ec);
 }

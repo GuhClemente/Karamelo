@@ -347,7 +347,11 @@ static bool s_loaded_core_is_zeebo = false; // set in CoreLoad, read on the core
 // when the game is loaded and again when the Z-Wheel opens another one (the
 // core only says so in its log). 0 = not a listed phone game.
 static std::atomic<unsigned> s_zeebo_known_w{ 0 }, s_zeebo_known_h{ 0 };
-static void ZeeboNoteGame(const std::string& path)
+// The game being loaded needs Zeebx's software rasterizer (ZeeboNeedsSoftwareRaster).
+// Decided only at load: the core reads the option once, when it starts, so a game
+// opened later from the Z-Wheel keeps the renderer the Z-Wheel was opened with.
+static std::atomic<bool> s_zeebo_force_software{ false };
+static unsigned ZeeboNoteGame(const std::string& path)
 {
 	unsigned w = 0, h = 0;
 	const unsigned id = ZeeboModuleIdForPath(path);
@@ -361,6 +365,7 @@ static void ZeeboNoteGame(const std::string& path)
 		else fprintf(lf, "[INFO] [ZEEBO] modulo %u: fora da tabela de jogos de celular\n", id);
 		fclose(lf);
 	}
+	return id;
 }
 static std::atomic<bool> s_port_devices_dirty{ false };
 
@@ -2466,6 +2471,15 @@ static bool CB_Environment(unsigned cmd, void* data)
 				return true;
 			}
 
+			// Answered here instead of through CoreSetOption(), which would leave
+			// every other Zeebo game in software too.
+			if (s_zeebo_force_software.load() && strcmp(var->key, "zeebx_rasterizador") == 0)
+			{
+				CoreLogPrintf(RETRO_LOG_INFO, "[ZEEBO] este jogo sai errado na GPU do Zeebx: rasterizador em software so nele");
+				var->value = "software";
+				return true;
+			}
+
 			EnterCriticalSection(&options_lock);
 			auto it = g_core_options.find(var->key);
 			const char* user_value = (it != g_core_options.end()) ? StableOptionValue(it->second) : NULL;
@@ -4568,8 +4582,9 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 	std::transform(rom_ext.begin(), rom_ext.end(), rom_ext.begin(), ::tolower);
 	s_zeebo_known_w.store(0);
 	s_zeebo_known_h.store(0);
+	s_zeebo_force_software.store(false);
 	if (core_dll.find("zeebo") != std::string::npos || core_dll.find("zeebx") != std::string::npos)
-		ZeeboNoteGame(rom_path);
+		s_zeebo_force_software.store(ZeeboNeedsSoftwareRaster(ZeeboNoteGame(rom_path)));
 
 	const bool is_wrapped_chd = (rom_stem.find("-chd") != std::string::npos || rom_stem.find("_chd") != std::string::npos);
 

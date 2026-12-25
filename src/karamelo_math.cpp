@@ -150,6 +150,12 @@ bool ZeeboKnownPhoneSize(unsigned module_id, unsigned* out_w, unsigned* out_h)
 	return false;
 }
 
+bool ZeeboNeedsSoftwareRaster(unsigned module_id)
+{
+	return module_id == 276731  // Tekken 2
+	    || module_id == 274802; // Quake
+}
+
 int RingBufferOccupancy(int wp, int rp, int capacity)
 {
 	if (capacity <= 0) return 0;

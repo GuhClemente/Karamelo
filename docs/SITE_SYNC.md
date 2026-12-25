@@ -3240,3 +3240,11 @@ Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de
 | **Saves & Save States** | `saves/Zeebo/zeebx/saves/` (dados internos BREW) e `saves/Zeebo/<Jogo>.state0..9` (10 slots de Save State do Karamelo) |
 | **Upload via Web Studio LAN** | Liberado para o destino `Zeebo` (`.zip`, `.7z`, `.mod`, `.mif`) `bios/zeebx/aparelho/soundfonts` (`.sf2`) e `bios/zeebx/aparelho/shared/fonts` (`.ttf`) |
 | **Dica da Z-Wheel para o Guia** | Manter os jogos `.zip`/`.7z` juntos dentro de `roms/Zeebo/` faz o menu original **Z-Wheel** do console listar automaticamente toda a coleção do jogador |
+
+### 84.2 Vitrine do Zeebo na home (25/12/2026)
+
+- Seção `#zeebo` na home (`app/components/ZeeboShowcase.js`, dados em `app/zeebo-data.js`), logo antes da do FM Towns: Top 20 + 4 bônus, cada jogo com vídeo, 4 capturas e descrição em PT/EN.
+- Vídeos em `public/gallery/videos/zeebo_<id>.webm` (720p60, VP9 + Opus) e capturas em `public/gallery/shots/zeebo_<id>_01..04.webp`: `01` é a abertura do jogo e `02` a `04` são gameplay. Aqui não há captura com CRT.
+- `zeebo_top20_narrado.webm` é o Top 20 completo, narrado em português (6 min, 720p30).
+- O ano mostrado é o do lançamento **no Zeebo**, não o do jogo original.
+- Quake e Tekken 2 foram gravados com o rasterizador em software do Zeebx: na GPU os dois saem com a imagem errada.

@@ -66,4 +66,12 @@ int FindPhoneArea(const unsigned* fb, unsigned w, unsigned h,
 // Remove an entry once Zeebx lists the game itself.
 bool ZeeboKnownPhoneSize(unsigned module_id, unsigned* out_w, unsigned* out_h);
 
+// Zeebo games the Zeebx core draws wrong on the GPU and right in software, by
+// the same module id. Tekken 2: the player's fighter disappears and comes back
+// during the fight, leaving only the shadow (Zeebx 0.8.0, seen at 1x and 3x internal
+// resolution; same frame in software is complete). Quake: the picture is squeezed
+// into the left half of the screen, with black around it (Zeebx 0.8.0). Remove an
+// entry once Zeebx fixes the game.
+bool ZeeboNeedsSoftwareRaster(unsigned module_id);
+
 #endif
