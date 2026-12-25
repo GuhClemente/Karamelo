@@ -170,6 +170,26 @@ TEST_CASE(FramePeriodsIgnoreRateDriftAndSilence)
 	ASSERT_EQ(1, FramePeriodsForAudio(100.0, per_frame, NULL));
 }
 
+// Zenonia on the Zeebo, measured: calls carry 17, 17 and 24 ms of sound, and a
+// scene change hands over a whole second in one call.
+TEST_CASE(FramePeriodsFollowZeeboSound)
+{
+	const double per_frame = 44100.0 / 60.0;
+	double carry = 0.0, sound = 0.0;
+	int periods = 0;
+	const double calls[3] = { 749.7, 749.7, 1058.4 };
+	for (int i = 0; i < 3000; i++)
+	{
+		sound += calls[i % 3];
+		periods += FramePeriodsForAudio(calls[i % 3], per_frame, &carry);
+	}
+	const double speed = (sound / per_frame) / (double)periods;
+	ASSERT_TRUE(speed > 0.98 && speed < 1.02);
+
+	// The one-second call never holds the game for more than four frames.
+	ASSERT_EQ(4, FramePeriodsForAudio(44100.0, per_frame, &carry));
+}
+
 TEST_CASE(AudioRingBufferOccupancyAndMonotonicTrim)
 {
 	const int CAP = 65536;

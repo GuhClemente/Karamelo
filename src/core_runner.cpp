@@ -343,6 +343,11 @@ static void SetPortDevicesGuarded();
 static std::atomic<int>  s_saturn_3d_pad{ 0 };
 static std::atomic<int>  s_zeebo_pad{ 0 }; // 0=RetroPad, 1=Z-Pad, 2=Boomerang
 static bool s_loaded_core_is_zeebo = false; // set in CoreLoad, read on the core thread
+// Zeebx's own 60 fps limit is replaced by pacing on the sound it delivers. On a
+// scene change the core skips over a second of game time in one call, then its
+// limit sleeps until the wall clock catches up: the picture dropped to 18 fps and
+// the sound went silent (Zenonia, every door). Set when the core reads the option.
+static bool s_zeebo_paced_by_audio = false;
 // The phone screen of the Zeebo game running now, from ZeeboKnownPhoneSize: set
 // when the game is loaded and again when the Z-Wheel opens another one (the
 // core only says so in its log). 0 = not a listed phone game.
@@ -821,6 +826,14 @@ static void ResetAudioRateController()
 		s_locked_step = 1.0;
 		s_step = 1.0;
 		s_trim_active = false;
+	}
+
+	// Paced by its own sound, the Zeebo plays at the declared rate by construction.
+	// Measuring it took 4 s of uneven batches with nothing refilling the queue.
+	if (s_zeebo_paced_by_audio && g_core_sample_rate > 8000.0)
+	{
+		s_locked_step = g_core_sample_rate / (double)g_output_sample_rate;
+		s_step = s_locked_step;
 	}
 }
 
@@ -2498,6 +2511,17 @@ static bool CB_Environment(unsigned cmd, void* data)
 			auto it = g_core_options.find(var->key);
 			const char* user_value = (it != g_core_options.end()) ? StableOptionValue(it->second) : NULL;
 			LeaveCriticalSection(&options_lock);
+
+			// 60 is the default. 30 and "desligado" chosen by the player stay the core's.
+			if (s_loaded_core_is_zeebo && strcmp(var->key, "zeebx_limite_fps") == 0)
+			{
+				s_zeebo_paced_by_audio = !user_value || strcmp(user_value, "60") == 0;
+				if (s_zeebo_paced_by_audio)
+				{
+					var->value = "desligado";
+					return true;
+				}
+			}
 
 			if (user_value)
 			{
@@ -5120,7 +5144,7 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 		// frames: that one waits for as many as the sound it produced accounts for.
 		int periods = 1;
 		const long run_audio = s_run_audio_frames.exchange(0, std::memory_order_relaxed);
-		if (s_core_runs_span_frames && core_native_fps > 1.0)
+		if ((s_core_runs_span_frames || s_zeebo_paced_by_audio) && core_native_fps > 1.0)
 			periods = FramePeriodsForAudio((double)run_audio, core_native_sample_rate / core_native_fps, &s_pace_carry);
 
 		next.QuadPart += tick * periods;
@@ -5848,6 +5872,7 @@ static bool CoreLoad(const char* core_dll_path)
 	s_keypad_arrow_bridge = s_loaded_core_path.find("pc98") != std::string::npos ||
 	                        s_loaded_core_path.find("fmtowns") != std::string::npos;
 	InterlockedExchange(&g_core_reads_mouse, 0);
+	s_zeebo_paced_by_audio = false; // before the core asks for its options
 	s_loaded_core_is_zeebo = (strstr(core_dll_path, "zeebo") != NULL) || (strstr(core_dll_path, "zeebx") != NULL);
 	s_loaded_core_is_pcsx2 = (strstr(core_dll_path, "pcsx2") != NULL) ||
 	                         (strstr(core_dll_path, "ps2") != NULL && strstr(core_dll_path, "play") == NULL);
