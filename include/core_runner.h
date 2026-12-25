@@ -54,6 +54,9 @@ void CoreShutdown(bool will_reload = false);
 void CoreRecoverLocksHeldByThread(unsigned long thread_id);
 void CoreReset();
 bool CoreIsRunning();
+// UI thread, once per frame. A Zeebo game that Zeebx draws wrong on the GPU, opened
+// from the Z-Wheel: opens it by itself in software, and the Z-Wheel again when it ends.
+void CoreServiceZeeboWheel();
 // The file the running game came from, as the player opened it.
 std::string CoreGetActiveRomPath();
 // Opens the running game again (so a core option marked "(Restart)" takes

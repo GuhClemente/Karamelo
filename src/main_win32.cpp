@@ -1567,6 +1567,7 @@ static void PresentFrame(HWND hwnd)
 	// A load that ended without a running core failed; bring the menu back so
 	// the user is not left staring at the wallpaper.
 	static bool was_busy = false;
+	CoreServiceZeeboWheel();
 	bool busy = CoreIsLoading() || CoreIsRunning();
 	if (was_busy && !busy && !OsdIsEnabled()) OsdEnable();
 	was_busy = busy;

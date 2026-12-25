@@ -1759,6 +1759,7 @@ int main(int argc, char* argv[])
 			SDL_SetRenderVSync(g_renderer, last_vsync ? 1 : 0);
 		}
 
+		CoreServiceZeeboWheel();
 		bool busy = CoreIsLoading() || CoreIsRunning();
 		if (was_busy && !busy && !OsdIsEnabled()) OsdEnable();
 		was_busy = busy;

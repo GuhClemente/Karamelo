@@ -348,9 +348,16 @@ static bool s_loaded_core_is_zeebo = false; // set in CoreLoad, read on the core
 // core only says so in its log). 0 = not a listed phone game.
 static std::atomic<unsigned> s_zeebo_known_w{ 0 }, s_zeebo_known_h{ 0 };
 // The game being loaded needs Zeebx's software rasterizer (ZeeboNeedsSoftwareRaster).
-// Decided only at load: the core reads the option once, when it starts, so a game
-// opened later from the Z-Wheel keeps the renderer the Z-Wheel was opened with.
+// Decided only at load: the core reads the option once, when it starts. A game the
+// Z-Wheel opens is inside a core already running on the GPU, so the UI thread
+// closes the Z-Wheel, opens that game by itself, and opens the Z-Wheel again when
+// the game ends (CoreServiceZeeboWheel).
 static std::atomic<bool> s_zeebo_force_software{ false };
+static std::mutex  s_zeebo_wheel_mtx;    // guards the three strings
+static std::string s_zeebo_switch_to;    // game to open by itself
+static std::string s_zeebo_wheel;        // the Z-Wheel to go back to...
+static std::string s_zeebo_wheel_game;   // ...when this game ends
+static std::atomic<bool> s_zeebo_switch_pending{ false }, s_zeebo_return_pending{ false };
 static unsigned ZeeboNoteGame(const std::string& path)
 {
 	unsigned w = 0, h = 0;
@@ -1760,7 +1767,14 @@ static void NoteCoreLogLine(const char* text)
 		{
 			std::string path(op + 10);
 			while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' ')) path.pop_back();
-			ZeeboNoteGame(path);
+			const unsigned id = ZeeboNoteGame(path);
+			// Netplay needs both sides on the same running core: leave it alone.
+			if (ZeeboNeedsSoftwareRaster(id) && !s_zeebo_force_software.load() && !NetplayLockstepActive())
+			{
+				std::lock_guard<std::mutex> lock(s_zeebo_wheel_mtx);
+				s_zeebo_switch_to = path;
+				s_zeebo_switch_pending.store(true);
+			}
 		}
 		else if (strstr(text, "back to the Z-Wheel"))
 		{
@@ -2936,6 +2950,7 @@ static bool CB_Environment(unsigned cmd, void* data)
 	case RETRO_ENVIRONMENT_SHUTDOWN:
 		// Raised from inside retro_run. Unloading here would FreeLibrary the
 		// DLL we are currently executing, so only ask the loop to stop.
+		if (s_loaded_core_is_zeebo) s_zeebo_return_pending.store(true);
 		InterlockedExchange(&core_thread_running, 0);
 		return true;
 
@@ -5367,6 +5382,14 @@ bool CoreRequestLoad(const char* rom_path, const char* core_dll_hint)
 	InterlockedExchange(&g_core_state, CORE_STATE_LOADING);
 	CoreShutdown(true);
 
+	// After the old core is gone, so nothing it said on the way out counts.
+	s_zeebo_switch_pending.store(false);
+	s_zeebo_return_pending.store(false);
+	{
+		std::lock_guard<std::mutex> lock(s_zeebo_wheel_mtx);
+		if (s_zeebo_wheel_game != rom_path) { s_zeebo_wheel.clear(); s_zeebo_wheel_game.clear(); }
+	}
+
 	EnterCriticalSection(&name_lock);
 	g_pending_rom = rom_path;
 	g_pending_core_hint = core_dll_hint ? core_dll_hint : "";
@@ -5392,6 +5415,46 @@ bool CoreRequestLoad(const char* rom_path, const char* core_dll_hint)
 		return false;
 	}
 	return true;
+}
+
+void CoreServiceZeeboWheel()
+{
+	if (s_zeebo_switch_pending.exchange(false) && CoreIsRunning())
+	{
+		// The player already chose software for every game: nothing to fix.
+		EnterCriticalSection(&options_lock);
+		auto opt = g_core_options.find("zeebx_rasterizador");
+		const bool user_software = opt != g_core_options.end() && opt->second == "software";
+		LeaveCriticalSection(&options_lock);
+		if (user_software) return;
+
+		EnterCriticalSection(&name_lock);
+		const std::string wheel = s_active_rom_path, core = s_active_core_path;
+		LeaveCriticalSection(&name_lock);
+		std::string game;
+		{
+			std::lock_guard<std::mutex> lock(s_zeebo_wheel_mtx);
+			game = s_zeebo_switch_to;
+			s_zeebo_wheel = wheel;
+			s_zeebo_wheel_game = game;
+		}
+		CoreLogPrintf(RETRO_LOG_INFO, "[ZEEBO] jogo do Z-Wheel sai errado na GPU: reabrindo direto em software");
+		CoreRequestLoad(game.c_str(), core.c_str());
+	}
+	else if (s_zeebo_return_pending.exchange(false))
+	{
+		EnterCriticalSection(&name_lock);
+		const std::string core = s_active_core_path;
+		LeaveCriticalSection(&name_lock);
+		std::string wheel;
+		{
+			std::lock_guard<std::mutex> lock(s_zeebo_wheel_mtx);
+			wheel = s_zeebo_wheel;
+		}
+		if (wheel.empty()) return; // the game was not opened from the Z-Wheel
+		CoreLogPrintf(RETRO_LOG_INFO, "[ZEEBO] jogo encerrado: voltando ao Z-Wheel");
+		CoreRequestLoad(wheel.c_str(), core.c_str());
+	}
 }
 
 long CoreGetVideoFrameCount() { return g_video_diag_frames; }
