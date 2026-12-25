@@ -74,7 +74,7 @@ Leia de lá. Valores em 09/09/2026:
 | `APP_SYSTEM_COUNT` | 38 | "38 sistemas" |
 | `APP_CORE_ENGINES` | 43 | "43 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
 | `APP_CORE_FILES` | 44 | **não publique** — é contagem de arquivos, não de emuladores |
-| `APP_VERSION` | 0.991 | prefira ler do `version.json` (seção 3) |
+| `APP_VERSION` | 0.992 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
 porque `n64_parallel.dll` e `n64.dll` são o mesmo arquivo sob dois nomes.
@@ -3248,3 +3248,20 @@ Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de
 - `zeebo_top20_narrado.webm` é o Top 20 completo, narrado em português (6 min, 720p30).
 - O ano mostrado é o do lançamento **no Zeebo**, não o do jogo original.
 - Quake e Tekken 2 foram gravados com o rasterizador em software do Zeebx: na GPU os dois saem com a imagem errada.
+
+---
+
+## 85. Versão 0.992 — Zeebo com imagem e som corrigidos
+
+**Estado**: preparada no código em 25/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.992`).
+Contagens sem mudança: **38 sistemas, 43 motores; 119 ports — 119 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎**.
+
+Novidades para o jogador:
+
+- **Zeebo: som sem falha nas trocas de cena.** Em jogos como *Zenonia*, o som sumia por cerca de meio segundo e a imagem ficava lenta ao entrar e sair de uma casa. Pode restar um corte bem curto enquanto o jogo carrega.
+- **Zeebo: Quake e Tekken 2 com a imagem certa.** O Quake saía espremido na metade esquerda da tela e o lutador do Tekken 2 sumia durante a luta. Vale também ao abrir os dois pelo **Z-Wheel**: o Karamelo reabre o jogo sozinho e volta ao Z-Wheel quando ele termina. Os dois usam o rasterizador em software; os outros jogos seguem na GPU.
+- **Alien Trilogy: Enhanced Version** em Ports & Recomp (🪟), descrito na seção 84.
+
+Texto para o campo `notes` do `version.json` (os scripts de empacotamento mantêm o texto da versão anterior, então troque antes do deploy):
+
+> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Novo port: Alien Trilogy: Enhanced Version (Windows).
