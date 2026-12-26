@@ -3254,7 +3254,7 @@ Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de
 ## 85. Versão 0.992 — Zeebo com imagem e som corrigidos; saves e netplay de jogos em outro disco
 
 **Estado**: preparada no código em 25/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.992`).
-Contagens sem mudança: **38 sistemas, 43 motores; 119 ports — 119 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎**.
+Contagens: **38 sistemas, 43 motores; 120 ports — 120 Windows 🪟, 77 Linux 🐧, 54 macOS 🍎** (era 119, com 76 no Linux).
 
 Novidades para o jogador:
 
@@ -3266,7 +3266,8 @@ Novidades para o jogador:
 - **3DS: jogos cifrados em outro disco voltam a abrir.** O Karamelo procurava as chaves na pasta do link, e não em `saves/3DS/Citra/sysdata/`, onde elas ficam.
 - **Netplay: o convidado é reconhecido mesmo com o jogo em outro disco.** Antes aparecia "VOCÊ NÃO TEM O JOGO" para quem guardava os jogos numa pasta ligada.
 - **Alien Trilogy: Enhanced Version** em Ports & Recomp (🪟), descrito na seção 84.
+- **Moto Racer (OpenMotoRacer)** em Ports & Recomp > PC (catálogo `v27`) — [ItsDanik/OpenMotoRacer](https://github.com/ItsDanik/OpenMotoRacer) (GPL-3.0) — 🪟🐧. O Moto Racer de PC (Delphine, 1997) reescrito em C: todas as pistas e motos, treino, corrida e campeonato, música e vozes. O jogador usa a própria cópia do jogo (GOG ou CD de 1997), na pasta `ports/OpenMotoRacer/Moto Racer/`. Sem corrida em rede. No Linux, precisa da SDL2 instalada.
 
 Texto para o campo `notes` do `version.json` (os scripts de empacotamento mantêm o texto da versão anterior, então troque antes do deploy):
 
-> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. Novo port: Alien Trilogy: Enhanced Version (Windows).
+> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. Novos ports: Alien Trilogy: Enhanced Version (Windows) e Moto Racer (Windows e Linux; precisa do jogo original).

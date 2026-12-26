@@ -1,5 +1,5 @@
 {
-  "catalog_version": 26,
+  "catalog_version": 27,
   "ports": [
     {
       "id": "DrMario64",
@@ -2620,6 +2620,20 @@
         "Alien_Trilogy_Enhanced_Version_v0.9.8-beta.zip": "d953bbcd43b802bd9aceb50ae191a13921a74472a48607e727a233b2240ec20f"
       },
       "notes": "Alien Trilogy (PS1, 1996) native Windows port (MIT) by Atlantean / NobleElite (formerly Alien Trilogy: Remastered; unrelated to the official Nightdive/Atari Definitive Edition). Recovers the original game logic in C++ and runs on data imported from the player's own PS1 disc (.cue/.bin). Includes DirectX 11/12, Vulkan and Software renderers, Randomised mode, Death March difficulty, split-screen co-op, Survival/Extermination modes, minimap, cheats and Brazilian Portuguese support. Added 21/12/2026 against v0.9.8-beta (prerelease, Windows only)."
+    },
+    {
+      "id": "OpenMotoRacer",
+      "display_name": "Moto Racer (OpenMotoRacer)",
+      "origin": "pc",
+      "repo": "ItsDanik/OpenMotoRacer",
+      "exe_hint": "openmotoracer.exe",
+      "has_linux_build": true,
+      "release_tag": "v0.6.7b",
+      "asset_sha256": {
+        "openmotoracer-0.6.7b-linux-x86_64.tar.gz": "8567012a679b75fda19b496a7fe9e16db4c922ce4d694e079832563552df517d",
+        "openmotoracer-0.6.7b-windows-x86_64.zip": "33422256315274166325895b9cf594cfcf566e51bfa69b2fdb9f69d7fa940e29"
+      },
+      "notes": "Moto Racer (Delphine 1997, Windows 95) rewritten in C by ItsDanik, GPL-3.0. Every release is a pre-release, so /releases/latest is a 404: release_tag must stay set. Needs the player's own game folder (GOG or 1997 CD) as 'Moto Racer' next to the executable. Linux needs SDL2 installed. Checked 26/12/2026 against v0.6.7b."
     }
   ]
 }

@@ -266,8 +266,9 @@ tabela mudava três vezes. A tabela é a fonte; o rodapé conta uma vez só.
 | Parasite Eve II HD Remaster | 🪟🐧🍎 | [faligame/Parasite-Eve-2-HD-Remaster](https://github.com/faligame/Parasite-Eve-2-HD-Remaster) |
 | Star Wars: Rogue Squadron III - Rebel Strike (Red Three) | 🪟🐧 | [TypingTurtle/red_three](https://github.com/TypingTurtle/red_three) |
 | Alien Trilogy: Enhanced Version | 🪟 | [Atlantean98/Alien-Trilogy-Enhanced-Version](https://github.com/Atlantean98/Alien-Trilogy-Enhanced-Version) |
+| Moto Racer (OpenMotoRacer) | 🪟🐧 | [ItsDanik/OpenMotoRacer](https://github.com/ItsDanik/OpenMotoRacer) |
 
-**76 de 119 têm build Linux** e **54 de 119 têm build macOS** (Apple Silicon /
+**77 de 120 têm build Linux** e **54 de 120 têm build macOS** (Apple Silicon /
 Universal), verificado em 28/11/2026 contra a release mais recente de cada
 repositório (adicionados ports das Ondas 1, 2, 3 e 4: DK64, Paper Mario 64, Twilight Princess, Link's Awakening HD, JSRF, Two Towers, Silent Hill, P.T., Mega Man X, Ninja Gaiden Black, SMS, Luigi's Mansion, Shaolin Monks, Jet Force Gemini, Forza Horizon, Lost Odyssey, Zelda 3, Splinter Cell DA, Mercenaries, Fable II, GoldenEye XBLA, CTR High Octane, Minish Cap, TriAevum, Top Gear, SSF2T HD Remix, Castlevania 64, Rondo of Blood, Street Fighter III, Animal Crossing City Folk, Road Rash Trilogy, Syndicate Plus, Need for Speed Hot Pursuit 2, The Simpsons Arcade, Ridge Racer V (Fukami), Screamer Rally, GoldenEye 007 (Wii), Shadow of the Colossus e R4: Ridge Racer Type 4; Burnout 3, Skate 3, Mario Kart Wii e Super Hang-On Ultimate ficaram fora do menu, e Zelda 64: Recompiled e Ghostship sairam em 29/11/2026 por serem uma segunda versao de um jogo que ja esta no menu - ver "Fora do menu" abaixo). Os outros publicam build utilizável apenas no Windows por este
 app. Revisado em 18/10/2026: F-Zero X ganhou build Linux (🪟🐧🍎). No macOS, o Karamelo suporta pacotes `.app`, arquivos `.zip`,
@@ -453,6 +454,13 @@ interpolação de alta taxa de quadros (60+ FPS), 108 shaders CRT do RetroArch /
 suporte a controles XInput com vibração e alternância dinâmica de clima (dia, noite e neblina).
 O jogador fornece a imagem de CD original (`.cue`/`.bin`, `.iso` ou `.mds`/`.mdf`) em `roms/DOS/`
 ou `roms/PC/`; o Karamelo passa o caminho com `--disc {iso}`.
+
+Um detalhe da linha do Moto Racer: é o **Moto Racer** de PC (Delphine Software, 1997,
+Windows 95) reescrito em C por ItsDanik (`ItsDanik/OpenMotoRacer`), sob licença GPL-3.0,
+para Windows x64 e Linux x86_64 (no Linux, precisa da SDL2 instalada). Não traz nada do
+jogo: o jogador copia a pasta do próprio Moto Racer (versão da GOG ou CD de 1997) para
+`ports/OpenMotoRacer/`, com o nome `Moto Racer`. Não tem o renderizador Direct3D nem a
+corrida em rede.
 
 Um detalhe da linha do GoldenEye 007 (Wii): é a recompilação estática nativa para PC de
 **GoldenEye 007** de Nintendo Wii (Eurocom / Activision, 2010, `SJBE52` NTSC-U) construída
