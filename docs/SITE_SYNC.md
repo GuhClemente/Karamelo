@@ -3251,7 +3251,7 @@ Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de
 
 ---
 
-## 85. Versão 0.992 — Zeebo com imagem e som corrigidos
+## 85. Versão 0.992 — Zeebo com imagem e som corrigidos; saves e netplay de jogos em outro disco
 
 **Estado**: preparada no código em 25/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.992`).
 Contagens sem mudança: **38 sistemas, 43 motores; 119 ports — 119 Windows 🪟, 76 Linux 🐧, 54 macOS 🍎**.
@@ -3260,8 +3260,13 @@ Novidades para o jogador:
 
 - **Zeebo: som sem falha nas trocas de cena.** Em jogos como *Zenonia*, o som sumia por cerca de meio segundo e a imagem ficava lenta ao entrar e sair de uma casa. Pode restar um corte bem curto enquanto o jogo carrega.
 - **Zeebo: Quake e Tekken 2 com a imagem certa.** O Quake saía espremido na metade esquerda da tela e o lutador do Tekken 2 sumia durante a luta. Vale também ao abrir os dois pelo **Z-Wheel**: o Karamelo reabre o jogo sozinho e volta ao Z-Wheel quando ele termina. Os dois usam o rasterizador em software; os outros jogos seguem na GPU.
+- **Jogos em outro disco: cada sistema com os seus saves.** Vale para quem liga uma pasta de outro HD dentro de `roms/<Sistema>/` (atalho de pasta, junção ou link simbólico). Os saves iam para uma pasta com o nome do link, a mesma para todos os sistemas, e jogos de mesmo nome em consoles diferentes dividiam o save. Agora vão para `saves/<Sistema>/`. Ao abrir um jogo, o Karamelo copia os saves antigos dele para o lugar certo, sem apagar os originais.
+- **Jogos zipados: o save não some mais.** O save ia para uma pasta com o nome da extração, que mudava quando a pasta temporária estava ocupada, e o jogo abria sem o progresso. Agora fica em `saves/<Sistema>/`, com o nome do zip. Os saves antigos são copiados ao abrir o jogo, sem apagar os originais.
+- **Arquivos próprios dos emuladores no lugar certo.** Saturn (cartucho de memória), Nintendo DS, Amiga, FM Towns, Neo Geo Pocket e MAME gravavam arquivos soltos em `saves/`. Agora ficam em `saves/<Sistema>/`, e os antigos são copiados ao abrir o jogo. Dois zips cujo disco tem o mesmo nome por dentro não dividem mais esses arquivos.
+- **3DS: jogos cifrados em outro disco voltam a abrir.** O Karamelo procurava as chaves na pasta do link, e não em `saves/3DS/Citra/sysdata/`, onde elas ficam.
+- **Netplay: o convidado é reconhecido mesmo com o jogo em outro disco.** Antes aparecia "VOCÊ NÃO TEM O JOGO" para quem guardava os jogos numa pasta ligada.
 - **Alien Trilogy: Enhanced Version** em Ports & Recomp (🪟), descrito na seção 84.
 
 Texto para o campo `notes` do `version.json` (os scripts de empacotamento mantêm o texto da versão anterior, então troque antes do deploy):
 
-> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Novo port: Alien Trilogy: Enhanced Version (Windows).
+> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. Novo port: Alien Trilogy: Enhanced Version (Windows).

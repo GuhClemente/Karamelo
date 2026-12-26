@@ -1815,6 +1815,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 	if (__argc > 3 && _stricmp(__argv[1], "--core-selftest") == 0)
 	{
+		CoreUseSelfTestSaves();
 		FILE* lf = fopen("karamelo.log", "a");
 		auto log = [&](const char* fmt, ...) {
 			if (!lf) return;

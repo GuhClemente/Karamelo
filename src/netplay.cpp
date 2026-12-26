@@ -954,10 +954,16 @@ std::string NetplayFindRom(const std::string& root, const std::string& file_name
 {
 	std::error_code ec;
 	std::string by_name;
-	for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+	// Follows links: a collection on another disk is a linked folder inside roms/, and
+	// its owner was told they did not have the game. The depth limit is for a link that
+	// points back at one of its own parents.
+	for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied
+	         | fs::directory_options::follow_directory_symlink, ec), end;
 	     !ec && it != end; it.increment(ec))
 	{
-		if (!it->is_regular_file(ec)) continue;
+		if (it.depth() >= 8) it.disable_recursion_pending();
+		std::error_code entry_ec; // one unreadable entry must not end the search
+		if (!it->is_regular_file(entry_ec)) continue;
 		if (it->path().filename().string() != file_name) continue;
 		if (size == 0 || it->file_size(ec) == size) return it->path().string();
 		if (by_name.empty()) by_name = it->path().string();
@@ -1231,6 +1237,7 @@ int NetplaySelfTest(const char* role, const char* core, const char* rom, const c
                     unsigned frames, const char* result_path)
 {
 	const bool host = strcmp(role, "host") == 0;
+	CoreUseSelfTestSaves();
 	NetplayInit();
 	static std::vector<std::pair<uint32_t, uint32_t>> video;
 	g_selftest_video = &video;

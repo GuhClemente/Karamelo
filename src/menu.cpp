@@ -3299,7 +3299,8 @@ void PopulateFavoritesMenu() {
     } else {
       fs::path p(fav);
       std::string fname = p.stem().string();
-      std::string sys = p.parent_path().filename().string();
+      std::string sys = LinkedFolderSystem(p.string());
+      if (sys.empty()) sys = p.parent_path().filename().string();
       s_favorites_paths.push_back(fav);
       items.push_back({fname, sys, false, true, 1850});
     }
@@ -3336,7 +3337,8 @@ void PopulateRecentMenu() {
     } else {
       fs::path p(rec);
       std::string fname = p.stem().string();
-      std::string sys = p.parent_path().filename().string();
+      std::string sys = LinkedFolderSystem(p.string());
+      if (sys.empty()) sys = p.parent_path().filename().string();
       s_recent_paths.push_back(rec);
       items.push_back({fname, sys, false, true, 870});
     }

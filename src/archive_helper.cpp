@@ -1270,3 +1270,238 @@ unsigned ZeeboModuleIdForPath(const std::string& path)
 	return 0;
 }
 
+std::string LinkedFolderSystem(const std::string& rom_path)
+{
+	namespace fs = std::filesystem;
+	const fs::path folder = fs::path(rom_path).parent_path();
+	const fs::path system = folder.parent_path();
+	if (folder.empty() || system.empty()) return "";
+	if (ToLowerAscii(system.parent_path().filename().string()) != "roms") return "";
+	std::error_code ec;
+	// A junction has a type of its own on Windows, so ask what it is not.
+	const fs::file_type type = fs::symlink_status(folder, ec).type();
+	if (ec || type == fs::file_type::directory || type == fs::file_type::not_found || type == fs::file_type::none) return "";
+	return system.filename().string();
+}
+
+static bool CopySaveIfNewer(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const auto from_time = fs::last_write_time(from, ec);
+	if (ec) return false;
+	if (fs::exists(to, ec))
+	{
+		const auto to_time = fs::last_write_time(to, ec);
+		if (ec || from_time <= to_time) return false;
+		fs::path backup = to;
+		backup += ".anterior";
+		fs::copy_file(to, backup, fs::copy_options::overwrite_existing, ec);
+		if (ec) return false; // no backup, no replacing
+	}
+	fs::create_directories(to.parent_path(), ec);
+	fs::path tmp = to;
+	tmp += ".tmp";
+	fs::copy_file(from, tmp, fs::copy_options::overwrite_existing, ec);
+	if (!ec) fs::last_write_time(tmp, from_time, ec); // or the next load would copy it again
+	if (!ec) fs::rename(tmp, to, ec);
+	if (!ec) return true;
+	std::error_code ignored;
+	fs::remove(tmp, ignored);
+	return false;
+}
+
+int CopyLinkedFolderSaves(const std::string& saves_root, const std::string& link_name,
+                          const std::string& system, const std::string& game_stem)
+{
+	namespace fs = std::filesystem;
+	if (link_name.empty() || system.empty() || game_stem.empty() || link_name == system) return 0;
+	const fs::path from = fs::path(saves_root) / link_name, to = fs::path(saves_root) / system;
+	std::error_code ec;
+	if (!fs::is_directory(from, ec)) return 0;
+
+	// Folders the cores make for themselves. The shared folder has every system's.
+	static const struct { const char* system; const char* folder; } kCoreFolders[] = {
+		{ "Zeebo", "zeebx" }, { "3DS", "Citra" }, { "3DO", "opera" }, { "GameCube", "User" },
+		{ "Arcade", "fbneo" }, { "Arcade", "mame" }, { "Arcade", "mame2003" }, { "Arcade", "mame2003-plus" },
+		{ "Arcade", "mame2010" }, { "Arcade", "reicast" }, { "NeoGeo", "fbneo" },
+		{ "PSP", "PSP" }, { "PSP", "NAND" }, { "PSP", "PPSSPP_STATE" }, { "PSP", "SAVEDATA" }, { "PSP", "SYSTEM" },
+	};
+
+	int copied = 0;
+	const std::string prefix = game_stem + ".";
+	for (fs::directory_iterator it(from, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::error_code entry_ec;
+		const std::string name = it->path().filename().string();
+		if (it->is_regular_file(entry_ec))
+		{
+			// The Dreamcast's memory cards belong to the console, not to one game.
+			const bool vmu = system == "Dreamcast" && ToLowerAscii(name).rfind("vmu", 0) == 0;
+			if ((name.rfind(prefix, 0) == 0 || vmu) && CopySaveIfNewer(it->path(), to / name)) copied++;
+			continue;
+		}
+		if (!it->is_directory(entry_ec)) continue;
+		for (const auto& cf : kCoreFolders)
+		{
+			if (system != cf.system || name != cf.folder) continue;
+			std::error_code tree_ec;
+			for (fs::recursive_directory_iterator f(it->path(), fs::directory_options::skip_permission_denied, tree_ec), fend;
+			     !tree_ec && f != fend; f.increment(tree_ec))
+			{
+				std::error_code file_ec;
+				if (!f->is_regular_file(file_ec)) continue;
+				if (CopySaveIfNewer(f->path(), to / name / f->path().lexically_relative(it->path()))) copied++;
+			}
+		}
+	}
+	return copied;
+}
+
+std::string NameExtractedAfterArchive(const std::string& archive_path, const std::string& extracted_path)
+{
+	namespace fs = std::filesystem;
+	const fs::path from(extracted_path);
+	const std::string archive = fs::path(archive_path).stem().string();
+	const std::string ext = ToLowerAscii(from.extension().string());
+	// These name other files in their text, so the original may be needed too: copied.
+	const bool list = ext == ".cue" || ext == ".m3u" || ext == ".toc";
+	const bool image = ext == ".chd" || ext == ".iso" || ext == ".pbp" || ext == ".cso" || ext == ".nds";
+	if ((!list && !image) || archive.empty() || archive == from.stem().string()) return extracted_path;
+
+	const fs::path to = from.parent_path() / (archive + from.extension().string());
+	std::error_code ec;
+	if (fs::exists(to, ec) || ec) return extracted_path; // another file of the same archive
+	if (list) fs::copy_file(from, to, ec);
+	else fs::rename(from, to, ec);
+	if (ec) return extracted_path;
+	// Copy-protection data the PlayStation core finds by the disc's name.
+	fs::path sbi = from, sbi_to = to;
+	sbi.replace_extension(".sbi");
+	sbi_to.replace_extension(".sbi");
+	std::error_code ignored;
+	if (fs::exists(sbi, ignored)) fs::copy_file(sbi, sbi_to, ignored);
+	return to.string();
+}
+
+std::string ArchiveCoreSaveDir(const std::string& system, const std::string& archive_path,
+                               const std::string& core_path)
+{
+	namespace fs = std::filesystem;
+	const std::string archive = fs::path(archive_path).stem().string();
+	if (ToLowerAscii(archive) == ToLowerAscii(fs::path(core_path).stem().string())) return system;
+	return system + "/" + archive;
+}
+
+int CopyArchiveSaves(const std::string& saves_root, const std::string& system,
+                     const std::string& archive_path, const std::string& extracted_path,
+                     const std::string& core_path)
+{
+	namespace fs = std::filesystem;
+	const std::string archive = fs::path(archive_path).stem().string();
+	const std::string inner = fs::path(extracted_path).stem().string();
+	const std::string core_stem = fs::path(core_path).stem().string();
+	if (system.empty() || archive.empty() || inner.empty() || core_stem.empty()) return 0;
+	const fs::path root(saves_root), system_dir = root / system;
+	const fs::path core_dir = root / ArchiveCoreSaveDir(system, archive_path, core_path);
+	int copied = 0;
+
+	// whole: the folder was this archive's alone, so everything in it is copied. In the
+	// others only the files named after the game are certain to be its own.
+	auto copy_from = [&](const std::string& folder, bool whole) {
+		std::error_code ec;
+		if (folder.empty() || folder == "." || folder == ".." || folder == system) return;
+		// An archive called like a system: that folder holds the system's saves.
+		if (fs::is_directory(root / ".." / "roms" / folder, ec)) return;
+		const fs::path from = root / folder;
+		if (!fs::is_directory(from, ec)) return;
+		for (fs::recursive_directory_iterator it(from, fs::directory_options::skip_permission_denied, ec), end;
+		     !ec && it != end; it.increment(ec))
+		{
+			std::error_code file_ec;
+			if (!it->is_regular_file(file_ec)) continue;
+			const std::string name = it->path().filename().string();
+			const std::string ext = ToLowerAscii(it->path().extension().string());
+			if (ext == ".tmp" || ext == ".anterior") continue;
+			const bool top = it.depth() == 0, named = name.rfind(inner + ".", 0) == 0;
+			if (!whole && !(top && named)) continue;
+			// .srm and .stateN are Karamelo's own and follow the archive's name.
+			const std::string rest = named ? name.substr(inner.size()) : "";
+			const bool ours = top && (rest == ".srm" || (rest.rfind(".state", 0) == 0 && rest.size() == 7));
+			fs::path to = core_dir / it->path().lexically_relative(from);
+			if (ours) to = system_dir / (archive + rest);
+			else if (named) to.replace_filename(core_stem + rest);
+			if (CopySaveIfNewer(it->path(), to)) copied++;
+		}
+	};
+
+	copy_from(archive, true);
+	for (int n = 1; n <= 16; n++) copy_from(archive + "_" + std::to_string(n), false);
+	// The game may have been in a folder inside the archive, which gave the name then.
+	const std::string parent = fs::path(extracted_path).parent_path().filename().string();
+	if (parent != archive) copy_from(parent, false);
+
+	// Files the core wrote in the system's folder under the inner name. An unpacked game
+	// may be using them, so they only fill in what this one does not have yet.
+	if (inner != core_stem)
+	{
+		for (const char* sub : { "", "opera/per_game" })
+		{
+			std::error_code ec;
+			for (fs::directory_iterator it(system_dir / sub, ec), end; !ec && it != end; it.increment(ec))
+			{
+				std::error_code file_ec;
+				const std::string name = it->path().filename().string();
+				if (!it->is_regular_file(file_ec) || name.rfind(inner + ".", 0) != 0) continue;
+				const std::string rest = name.substr(inner.size());
+				const std::string ext = ToLowerAscii(it->path().extension().string());
+				if (ext == ".tmp" || ext == ".anterior") continue;
+				if (!*sub && (rest == ".srm" || rest.rfind(".state", 0) == 0)) continue;
+				const fs::path to = core_dir / sub / (core_stem + rest);
+				if (!fs::exists(to, file_ec) && CopySaveIfNewer(it->path(), to)) copied++;
+			}
+		}
+	}
+	return copied;
+}
+
+int CopyLooseSaves(const std::string& saves_root, const std::string& system, const std::string& core_dir,
+                   const std::string& old_stem, const std::string& core_stem)
+{
+	namespace fs = std::filesystem;
+	if (system.empty() || core_dir.empty() || old_stem.empty() || core_stem.empty()) return 0;
+	const fs::path root(saves_root), to_dir = root / core_dir;
+	int copied = 0;
+	std::error_code ec;
+	for (fs::directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+	{
+		std::error_code entry_ec;
+		const std::string name = it->path().filename().string();
+		if (it->is_regular_file(entry_ec))
+		{
+			const std::string ext = ToLowerAscii(it->path().extension().string());
+			if (ext == ".tmp" || ext == ".anterior") continue;
+			if (name.rfind(old_stem + ".", 0) == 0)
+			{
+				if (CopySaveIfNewer(it->path(), to_dir / (core_stem + name.substr(old_stem.size())))) copied++;
+			}
+			// The FM Towns machine's own settings, one file per model.
+			else if (system == "FMTowns" && name.find(".geartowns.cmos") != std::string::npos)
+			{
+				if (CopySaveIfNewer(it->path(), to_dir / name)) copied++;
+			}
+			continue;
+		}
+		if (system != "Arcade" || !it->is_directory(entry_ec)) continue;
+		if (name != "mame" && name != "mame2003" && name != "mame2003-plus" && name != "mame2010" &&
+		    name != "fbneo" && name != "reicast") continue;
+		std::error_code tree_ec;
+		for (fs::recursive_directory_iterator f(it->path(), fs::directory_options::skip_permission_denied, tree_ec), fend;
+		     !tree_ec && f != fend; f.increment(tree_ec))
+		{
+			std::error_code file_ec;
+			if (f->is_regular_file(file_ec) && CopySaveIfNewer(f->path(), to_dir / name / f->path().lexically_relative(it->path()))) copied++;
+		}
+	}
+	return copied;
+}

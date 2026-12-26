@@ -57,6 +57,8 @@ bool CoreIsRunning();
 // UI thread, once per frame. A Zeebo game that Zeebx draws wrong on the GPU, opened
 // from the Z-Wheel: opens it by itself in software, and the Z-Wheel again when it ends.
 void CoreServiceZeeboWheel();
+// Self-tests open the player's own games: their saves go to app/cache/selftest_saves.
+void CoreUseSelfTestSaves();
 // The file the running game came from, as the player opened it.
 std::string CoreGetActiveRomPath();
 // Opens the running game again (so a core option marked "(Restart)" takes

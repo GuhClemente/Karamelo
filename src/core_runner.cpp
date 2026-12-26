@@ -232,6 +232,9 @@ static NameLockInit g_name_lock_init;
 
 static std::string loaded_game_name = "";
 static std::string loaded_system_dir = "";
+static std::string s_saves_root = "saves/";
+static std::string s_core_save_dir = ""; // what the core gets: the system's, or the game's own inside it
+void CoreUseSelfTestSaves() { s_saves_root = "cache/selftest_saves/"; }
 
 // Whether the gamepad-to-keyboard bridge down in CB_InputState applies to the
 // content currently loaded. Read on the core thread every input poll, so it is
@@ -499,7 +502,9 @@ static std::string   g_pending_core_hint;
 
 // Forward declarations: these run on the core thread only.
 static bool CoreLoad(const char* core_dll_path);
-static bool CoreLoadGame(const char* rom_path, bool suppress_toast = false);
+// library_path: what the player opened; rom_path is the file extracted from it, or the same.
+// inner_path: rom_path as the archive had it, before it was given the archive's name.
+static bool CoreLoadGame(const char* rom_path, bool suppress_toast, const std::string& library_path, const std::string& inner_path);
 static void CoreLoadBatterySram();
 static void CoreSaveBatterySram();
 static void CoreUnload();
@@ -2393,10 +2398,11 @@ static bool CB_Environment(unsigned cmd, void* data)
 			// value for the rest of the session.
 			static std::string save_dir;
 			std::error_code ec;
-			save_dir = fs::absolute("saves/" + loaded_system_dir, ec).string();
+			save_dir = fs::absolute(s_saves_root + s_core_save_dir, ec).string();
 			// The non-throwing overload: an exception here would unwind out of
 			// a C callback straight through the core's own frames.
 			fs::create_directories(save_dir, ec);
+			CoreLogPrintf(RETRO_LOG_INFO, "[SAVES] pasta do core: %s", save_dir.c_str());
 			*dir = save_dir.c_str();
 			return true;
 		}
@@ -4640,12 +4646,16 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 		 core_dll.find("anybor") != std::string::npos ||
 		 ((core_dll.find("zeebo") != std::string::npos || core_dll.find("zeebx") != std::string::npos) && rom_ext != ".rar"));
 
+	std::string inner_rom_path = rom_path;
 	if (ArchiveIsCompressed(rom_path) && !core_reads_archive)
 	{
 		std::string extracted_rom, extracted_core;
 		if (ArchiveExtractRom(rom_path, extracted_rom, extracted_core))
 		{
-			rom_path = extracted_rom;
+			// An arcade set is recognised by its file names: those stay.
+			inner_rom_path = extracted_rom;
+			rom_path = original_was_arcade || extracted_rom == original_rom_path
+				? extracted_rom : NameExtractedAfterArchive(original_rom_path, extracted_rom);
 			// The archive scan only knows "a .z64 means cores/n64.dll". When the
 			// menu already picked a core for that same system - the N64 core
 			// chosen in Settings > Video - that choice stands; replacing it sent
@@ -4695,11 +4705,14 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 				loaded_system_dir = orig_sys;
 			}
 		}
+		const std::string linked = LinkedFolderSystem(original_rom_path);
+		if (!linked.empty()) loaded_system_dir = linked;
 		if (loaded_system_dir.empty() || loaded_system_dir == "." ||
 			loaded_system_dir == "roms" || loaded_system_dir == "cache" || loaded_system_dir == "app")
 		{
 			loaded_system_dir = init_p.stem().string();
 		}
+		s_core_save_dir = loaded_system_dir;
 		keyboard_bridge_active = SystemNeedsKeyboardBridge(loaded_system_dir);
 		game_uses_keyboard = SystemIsKeyboardComputer(loaded_system_dir) ||
 		                     (loaded_core_name == "Commodore 64" || loaded_core_name == "MSX" ||
@@ -4891,7 +4904,7 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 			if (CoreLoad(cand_dll.c_str()))
 			{
 				// Suppress toast unless all candidates have failed
-				if (CoreLoadGame(load_path.c_str(), !is_last_candidate))
+				if (CoreLoadGame(load_path.c_str(), !is_last_candidate, original_rom_path, load_path))
 				{
 					// retro_load_game() returning true only means the core
 					// accepted the file - not that the content actually runs.
@@ -5040,7 +5053,7 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 				CoreSetOption("fmsx_mode", ext == ".mx1" ? "MSX1" : "MSX2");
 			}
 
-			if (CoreLoadGame(rom_path.c_str(), false))
+			if (CoreLoadGame(rom_path.c_str(), false, original_rom_path, inner_rom_path))
 			{
 				loaded = true;
 			}
@@ -6024,7 +6037,7 @@ static bool PsxBiosPresent()
 	return false;
 }
 
-static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
+static bool CoreLoadGame(const char* rom_path, bool suppress_toast, const std::string& library_path, const std::string& inner_path)
 {
 	if (!is_core_loaded) return false;
 
@@ -6062,7 +6075,15 @@ static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 	loaded_game_stem = orig_p.stem().string();
 	loaded_game_name = orig_p.filename().string();
 	loaded_rom_dir = orig_p.parent_path().string();
-	loaded_system_dir = orig_p.parent_path().filename().string();
+	// A game out of an archive is known by the archive: its extraction folder in cache/
+	// can change from one run to the next, and the save went with it.
+	const fs::path library_p(library_path);
+	const bool extracted = library_p != orig_p;
+	if (extracted) loaded_game_stem = library_p.stem().string();
+	loaded_system_dir = library_p.parent_path().filename().string();
+	const std::string link_name = loaded_system_dir;
+	const std::string linked_system = LinkedFolderSystem(library_p.string());
+	if (!linked_system.empty()) loaded_system_dir = linked_system;
 	if (loaded_core_name == "Genesis")
 	{
 		std::string rp = rom_path ? rom_path : "";
@@ -6085,7 +6106,19 @@ static bool CoreLoadGame(const char* rom_path, bool suppress_toast)
 		}
 	}
 	CrashReporterSetLastGameInfo(loaded_core_name.c_str(), loaded_game_stem.c_str());
+	const std::string saves_system = loaded_system_dir;
+	s_core_save_dir = extracted ? ArchiveCoreSaveDir(saves_system, library_path, orig_p.string()) : saves_system;
 	LeaveCriticalSection(&name_lock);
+
+	// Before the core opens anything. A self-test has a saves folder of its own.
+	{
+		const std::string old_stem = fs::path(inner_path).stem().string(), core_stem = orig_p.stem().string();
+		int copied = CopyLooseSaves(s_saves_root, saves_system, s_core_save_dir, old_stem, core_stem);
+		if (!linked_system.empty()) copied += CopyLinkedFolderSaves(s_saves_root, link_name, saves_system, old_stem);
+		if (extracted) copied += CopyArchiveSaves(s_saves_root, saves_system, library_path, inner_path, orig_p.string());
+		if (copied > 0)
+			CoreLogPrintf(RETRO_LOG_INFO, "[SAVES] %d arquivo(s) antigo(s) copiado(s) para %s%s", copied, s_saves_root.c_str(), saves_system.c_str());
+	}
 
 	struct retro_game_info game_info = { 0 };
 	std::string abs_rom_path = fs::absolute(p).string();
@@ -6372,7 +6405,7 @@ static void CoreLoadBatterySram()
 	if (stem.empty() || loaded_system_dir.empty()) return;
 
 	std::error_code ec;
-	fs::path srm_file = fs::absolute("saves/" + loaded_system_dir, ec) / (stem + ".srm");
+	fs::path srm_file = fs::absolute(s_saves_root + loaded_system_dir, ec) / (stem + ".srm");
 	if (!fs::exists(srm_file, ec) || !fs::is_regular_file(srm_file, ec)) return;
 
 	FILE* f = fopen(srm_file.string().c_str(), "rb");
@@ -6394,7 +6427,7 @@ static void CoreSaveBatterySram()
 	if (stem.empty() || loaded_system_dir.empty()) return;
 
 	std::error_code ec;
-	fs::path save_dir = fs::absolute("saves/" + loaded_system_dir, ec);
+	fs::path save_dir = fs::absolute(s_saves_root + loaded_system_dir, ec);
 	fs::create_directories(save_dir, ec);
 	fs::path srm_file = save_dir / (stem + ".srm");
 	fs::path tmp_file = srm_file;
@@ -6863,7 +6896,7 @@ static bool DoSaveState(int slot)
 	}
 
 	std::error_code ec;
-	fs::path save_dir = fs::absolute("saves/" + loaded_system_dir, ec);
+	fs::path save_dir = fs::absolute(s_saves_root + loaded_system_dir, ec);
 	fs::create_directories(save_dir, ec);
 
 	char slot_filename[512];
@@ -6917,7 +6950,7 @@ static bool DoLoadState(int slot)
 	}
 
 	std::error_code abs_ec;
-	fs::path save_dir = fs::absolute("saves/" + loaded_system_dir, abs_ec);
+	fs::path save_dir = fs::absolute(s_saves_root + loaded_system_dir, abs_ec);
 	if (abs_ec) return false;
 	char slot_filename[512];
 	snprintf(slot_filename, sizeof(slot_filename), "%s.state%d", GetLoadedGameStemSafe().c_str(), slot);
@@ -7071,7 +7104,7 @@ bool CoreGetStateSlotInfo(int slot, bool* out_exists, char* out_time_str, size_t
 	sys_dir = loaded_system_dir;
 	LeaveCriticalSection(&name_lock);
 	std::error_code abs_ec;
-	fs::path save_dir = fs::absolute("saves/" + sys_dir, abs_ec);
+	fs::path save_dir = fs::absolute(s_saves_root + sys_dir, abs_ec);
 	if (abs_ec) return false;
 	char slot_filename[512];
 	snprintf(slot_filename, sizeof(slot_filename), "%s.state%d", GetLoadedGameStemSafe().c_str(), slot);

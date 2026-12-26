@@ -1061,6 +1061,7 @@ int main(int argc, char* argv[])
 
 	if (argc > 3 && strcmp(argv[1], "--core-selftest") == 0)
 	{
+		CoreUseSelfTestSaves();
 		FILE* lf = fopen("karamelo.log", "a");
 		auto log = [&](const char* fmt, ...) {
 			va_list ap;

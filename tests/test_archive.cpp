@@ -341,3 +341,182 @@ TEST_CASE(ZeeboModuleIdAndPhoneTable)
 
 	fs::remove_all(dir, ec);
 }
+
+// A collection on another disk is a link inside roms/<System>/, often with the same
+// name in every system: "Lemmings" on SNES and on Genesis shared one save file.
+TEST_CASE(LinkedFolderSavesGoToTheirSystem)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path base = fs::temp_directory_path() / "karamelo_test_linked";
+	fs::remove_all(base, ec);
+	fs::create_directories(base / "disk");
+	fs::create_directories(base / "roms" / "SNES" / "Real");
+	const fs::path link = base / "roms" / "SNES" / "HD";
+#ifdef _WIN32
+	const std::string cmd = "cmd /c mklink /J \"" + link.string() + "\" \"" + (base / "disk").string() + "\" >nul 2>&1";
+	ASSERT_EQ(0, system(cmd.c_str()));
+#else
+	fs::create_directory_symlink(base / "disk", link);
+#endif
+	ASSERT_TRUE(LinkedFolderSystem((link / "Lemmings.smc").string()) == "SNES");
+	ASSERT_TRUE(LinkedFolderSystem((base / "roms" / "SNES" / "Real" / "Lemmings.smc").string()).empty());
+	ASSERT_TRUE(LinkedFolderSystem((base / "roms" / "SNES" / "Lemmings.smc").string()).empty());
+	ASSERT_TRUE(LinkedFolderSystem("Lemmings.smc").empty());
+
+	auto put = [](const fs::path& p, const char* text, int age_minutes) {
+		fs::create_directories(p.parent_path());
+		{ std::ofstream f(p, std::ios::binary); f << text; }
+		fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::minutes(age_minutes));
+	};
+	auto get = [](const fs::path& p) {
+		std::ifstream f(p, std::ios::binary);
+		return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	};
+	const fs::path saves = base / "saves", hd = saves / "HD", snes = saves / "SNES";
+	put(hd / "Lemmings.srm", "new", 5);
+	put(hd / "Lemmings.state0", "state", 5);
+	put(hd / "Lemmings 2.srm", "other game", 5);
+	put(hd / "zeebx" / "a" / "b.sav", "zeebo", 5);
+	put(snes / "Lemmings.srm", "old", 60);
+
+	ASSERT_EQ(2, CopyLinkedFolderSaves(saves.string(), "HD", "SNES", "Lemmings"));
+	ASSERT_TRUE(get(snes / "Lemmings.srm") == "new");
+	ASSERT_TRUE(get(snes / "Lemmings.srm.anterior") == "old");
+	ASSERT_TRUE(get(snes / "Lemmings.state0") == "state");
+	ASSERT_FALSE(fs::exists(snes / "Lemmings 2.srm"));
+	ASSERT_FALSE(fs::exists(snes / "zeebx"));
+	ASSERT_TRUE(get(hd / "Lemmings.srm") == "new"); // the original stays
+
+	// Opening it again copies nothing, and never goes over progress made since.
+	ASSERT_EQ(0, CopyLinkedFolderSaves(saves.string(), "HD", "SNES", "Lemmings"));
+	put(snes / "Lemmings.srm", "played", 0);
+	ASSERT_EQ(0, CopyLinkedFolderSaves(saves.string(), "HD", "SNES", "Lemmings"));
+	ASSERT_TRUE(get(snes / "Lemmings.srm") == "played");
+
+	ASSERT_EQ(1, CopyLinkedFolderSaves(saves.string(), "HD", "Zeebo", "Zenonia"));
+	ASSERT_TRUE(get(saves / "Zeebo" / "zeebx" / "a" / "b.sav") == "zeebo");
+
+	fs::remove(link, ec); // the link first, so the cleanup never walks into it
+	fs::remove_all(base, ec);
+}
+
+// Zipped games saved to saves/<extraction folder>/, and lost sight of the save when that
+// folder was locked and the game came out in "<name>_1" instead.
+TEST_CASE(ArchiveSavesGoToTheirSystem)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path base = fs::temp_directory_path() / "karamelo_test_zipsaves";
+	fs::remove_all(base, ec);
+	fs::create_directories(base / "roms" / "Saturn");
+	auto put = [](const fs::path& p, const char* text, int age_minutes) {
+		fs::create_directories(p.parent_path());
+		{ std::ofstream f(p, std::ios::binary); f << text; }
+		fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::minutes(age_minutes));
+	};
+	auto get = [](const fs::path& p) {
+		std::ifstream f(p, std::ios::binary);
+		return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	};
+	const fs::path saves = base / "saves";
+	const std::string heat = (base / "roms" / "PCFX" / "Heat.zip").string();
+	const std::string heat_in = (base / "cache" / "Heat_1" / "Heat.cue").string();
+	const std::string a = (base / "roms" / "Saturn" / "A.zip").string(), b = (base / "roms" / "Saturn" / "B.zip").string();
+	const std::string a_in = (base / "cache" / "A" / "game.cue").string(), b_in = (base / "cache" / "B" / "CD" / "game.cue").string();
+
+	ASSERT_TRUE(ArchiveCoreSaveDir("PCFX", heat, heat_in) == "PCFX");
+	ASSERT_TRUE(ArchiveCoreSaveDir("Saturn", a, a_in) == "Saturn/A");
+	ASSERT_TRUE(ArchiveCoreSaveDir("Saturn", b, b_in) == "Saturn/B");
+
+	// Two copies of the same game's save: the newest wins, the other is kept.
+	put(saves / "Heat" / "Heat.srm", "old", 60);
+	put(saves / "Heat_1" / "Heat.srm", "new", 5);
+	put(saves / "Heat_1" / "Other.srm", "not ours", 5);
+	ASSERT_EQ(2, CopyArchiveSaves(saves.string(), "PCFX", heat, heat_in, heat_in));
+	ASSERT_TRUE(get(saves / "PCFX" / "Heat.srm") == "new");
+	ASSERT_TRUE(get(saves / "PCFX" / "Heat.srm.anterior") == "old");
+	ASSERT_FALSE(fs::exists(saves / "PCFX" / "Other.srm"));
+	ASSERT_TRUE(get(saves / "Heat" / "Heat.srm") == "old");
+	ASSERT_EQ(0, CopyArchiveSaves(saves.string(), "PCFX", heat, heat_in, heat_in));
+
+	// Same file name inside two archives: nothing is shared.
+	put(saves / "A" / "game.srm", "a", 5);
+	put(saves / "A" / "game.state3", "a3", 5);
+	put(saves / "A" / "game.bcr", "a cart", 5);
+	put(saves / "A" / "sub" / "x.dat", "a sub", 5);
+	put(saves / "CD" / "game.srm", "b", 5);
+	put(saves / "CD" / "disc.srm", "other", 5);
+	ASSERT_EQ(4, CopyArchiveSaves(saves.string(), "Saturn", a, a_in, a_in));
+	ASSERT_EQ(1, CopyArchiveSaves(saves.string(), "Saturn", b, b_in, b_in));
+	ASSERT_TRUE(get(saves / "Saturn" / "A.srm") == "a");
+	ASSERT_TRUE(get(saves / "Saturn" / "A.state3") == "a3");
+	ASSERT_TRUE(get(saves / "Saturn" / "A" / "game.bcr") == "a cart");
+	ASSERT_TRUE(get(saves / "Saturn" / "A" / "sub" / "x.dat") == "a sub");
+	ASSERT_TRUE(get(saves / "Saturn" / "B.srm") == "b");
+
+	// An archive named like a system must not take that system's saves.
+	put(saves / "Saturn" / "Z.srm", "z", 5);
+	ASSERT_EQ(0, CopyArchiveSaves(saves.string(), "PCFX", (base / "roms" / "PCFX" / "Saturn.zip").string(), (base / "cache" / "Saturn" / "Z.cue").string(), (base / "cache" / "Saturn" / "Z.cue").string()));
+	fs::remove_all(base, ec);
+}
+
+// Two archives with the same disc name inside, and what older versions left behind.
+TEST_CASE(ArchiveDiscTakesTheArchiveName)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path base = fs::temp_directory_path() / "karamelo_test_discname";
+	fs::remove_all(base, ec);
+	auto put = [](const fs::path& p, const char* text) {
+		fs::create_directories(p.parent_path());
+		{ std::ofstream f(p, std::ios::binary); f << text; }
+		fs::last_write_time(p, fs::file_time_type::clock::now() - std::chrono::minutes(5));
+	};
+	auto get = [](const fs::path& p) {
+		std::ifstream f(p, std::ios::binary);
+		return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+	};
+	const fs::path dir = base / "cache" / "A", saves = base / "saves";
+	const std::string a = (base / "roms" / "Saturn" / "A.v1.zip").string(), in = (dir / "game.cue").string();
+	put(in, "FILE \"game.bin\" BINARY");
+	put(dir / "game.bin", "data");
+	put(dir / "game.sbi", "sbi");
+	put(dir / "rom.md", "cart");
+	put(dir / "disc.chd", "chd");
+
+	const std::string out = NameExtractedAfterArchive(a, in);
+	ASSERT_TRUE(fs::path(out).filename().string() == "A.v1.cue");
+	ASSERT_TRUE(get(out) == get(in)); // same text, and the track it names is still there
+	ASSERT_TRUE(fs::exists(dir / "game.bin"));
+	ASSERT_TRUE(get(dir / "A.v1.sbi") == "sbi");
+	ASSERT_TRUE(NameExtractedAfterArchive(a, in) == in); // the name is taken: left alone
+	ASSERT_TRUE(NameExtractedAfterArchive(a, (dir / "rom.md").string()) == (dir / "rom.md").string());
+	const std::string chd = NameExtractedAfterArchive(a, (dir / "disc.chd").string());
+	ASSERT_TRUE(fs::path(chd).filename().string() == "A.v1.chd" && get(chd) == "chd" && !fs::exists(dir / "disc.chd"));
+
+	// Left in saves/ itself, in the system's folder and in the archive's old folder.
+	put(saves / "game.bcr", "loose");
+	put(saves / "Saturn" / "game.smpc", "clock");
+	put(saves / "Saturn" / "game.srm", "someone else's");
+	put(saves / "A.v1" / "opera" / "per_game" / "game.0.srm", "3do");
+	const std::string sys_dir = ArchiveCoreSaveDir("Saturn", a, out);
+	ASSERT_TRUE(sys_dir == "Saturn");
+	ASSERT_EQ(1, CopyLooseSaves(saves.string(), "Saturn", sys_dir, "game", "A.v1"));
+	ASSERT_EQ(2, CopyArchiveSaves(saves.string(), "Saturn", a, in, out));
+	ASSERT_TRUE(get(saves / "Saturn" / "A.v1.bcr") == "loose");
+	ASSERT_TRUE(get(saves / "Saturn" / "A.v1.smpc") == "clock");
+	ASSERT_TRUE(get(saves / "Saturn" / "opera" / "per_game" / "A.v1.0.srm") == "3do");
+	ASSERT_FALSE(fs::exists(saves / "Saturn" / "A.v1.srm"));
+	ASSERT_TRUE(get(saves / "game.bcr") == "loose");
+	ASSERT_EQ(0, CopyLooseSaves(saves.string(), "Saturn", sys_dir, "game", "A.v1"));
+	ASSERT_EQ(0, CopyArchiveSaves(saves.string(), "Saturn", a, in, out));
+
+	put(saves / "mame" / "nvram" / "mk" / "nvram", "scores");
+	put(saves / "model1_2.geartowns.cmos", "cmos");
+	ASSERT_EQ(0, CopyLooseSaves(saves.string(), "SNES", "SNES", "mk", "mk"));
+	ASSERT_EQ(1, CopyLooseSaves(saves.string(), "Arcade", "Arcade", "mk", "mk"));
+	ASSERT_EQ(1, CopyLooseSaves(saves.string(), "FMTowns", "FMTowns", "x", "x"));
+	ASSERT_TRUE(get(saves / "Arcade" / "mame" / "nvram" / "mk" / "nvram") == "scores");
+	fs::remove_all(base, ec);
+}
