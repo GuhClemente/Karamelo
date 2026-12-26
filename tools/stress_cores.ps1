@@ -52,6 +52,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "find_rom.ps1")
 # Bateria muda: o audio roda igual, mas nao sai na caixa de som.
 $env:SDL_AUDIO_DRIVER = "dummy"
 
@@ -86,55 +87,52 @@ Set-Content -Path $lock -Value $PID -Encoding ascii
 # decidir, que e justamente o caminho que se quer exercitar.
 # Pasta em roms/ -> core que a atende. Mapeia todos os 41 DLLs e 35 sistemas.
 $map = [ordered]@{
-    "Arcade-FBNeo"  = @{ Dll = "cores/arcade_fbneo.dll"; Dir = "Arcade" }
-    "Arcade-MAME03" = @{ Dll = "cores/mame2003.dll";     Dir = "Arcade" }
-    "Arcade-MAME10" = @{ Dll = "cores/mame2010.dll";     Dir = "Arcade" }
-    "NES"           = @{ Dll = "cores/nes.dll";          Dir = "NES" }
-    "SNES"          = @{ Dll = "cores/snes.dll";         Dir = "SNES" }
-    "Genesis"       = @{ Dll = "cores/genesis.dll";      Dir = "Genesis" }
-    "MasterSystem"  = @{ Dll = "cores/sms.dll";          Dir = "MasterSystem" }
-    "MegaCD"        = @{ Dll = "cores/genesis.dll";      Dir = "MegaCD" }
-    "32X"           = @{ Dll = "cores/32x.dll";          Dir = "32X" }
-    "GameBoy"       = @{ Dll = "cores/gb.dll";           Dir = "GameBoy" }
-    "GBA"           = @{ Dll = "cores/gba.dll";          Dir = "GBA" }
-    "NDS"           = @{ Dll = "cores/nds.dll";          Dir = "NDS" }
-    "Nintendo64"    = @{ Dll = "cores/n64_parallel.dll"; Dir = "Nintendo64" }
-    "N64-Parallel"  = @{ Dll = "cores/n64_parallel.dll"; Dir = "Nintendo64" }
-    "N64-Mupen"     = @{ Dll = "cores/n64_mupen.dll";    Dir = "Nintendo64" }
-    "N64-Generic"   = @{ Dll = "cores/n64.dll";          Dir = "Nintendo64" }
-    "PlayStation"   = @{ Dll = "cores/psx.dll";          Dir = "PlayStation" }
-    "Saturn"        = @{ Dll = "cores/saturn.dll";       Dir = "Saturn" }
-    "Dreamcast"     = @{ Dll = "cores/dreamcast.dll";    Dir = "Dreamcast" }
-    "TurboGrafx16"  = @{ Dll = "cores/pce.dll";          Dir = "TurboGrafx16" }
-    "NeoGeo"        = @{ Dll = "cores/neogeo.dll";       Dir = "NeoGeo" }
-    "NeoGeo-CD"     = @{ Dll = "cores/neocd_alt.dll";    Dir = "NeoGeo" }
-    "MSX"           = @{ Dll = "cores/msx.dll";          Dir = "MSX" }
-    "Amiga"         = @{ Dll = "cores/amiga.dll";        Dir = "Amiga" }
-    "C64"           = @{ Dll = "cores/c64.dll";          Dir = "C64" }
-    "ZXSpectrum"    = @{ Dll = "cores/spectrum.dll";     Dir = "ZXSpectrum" }
-    "Atari2600"     = @{ Dll = "cores/atari2600.dll";    Dir = "Atari2600" }
-    "Atari5200"     = @{ Dll = "cores/atari5200.dll";    Dir = "Atari5200";     TestRom = "atari5200.a52" }
-    "Atari7800"     = @{ Dll = "cores/atari7800.dll";    Dir = "Atari7800" }
-    "Lynx"          = @{ Dll = "cores/lynx.dll";         Dir = "Lynx";          TestRom = "lynx.lnx" }
-    "Jaguar"        = @{ Dll = "cores/jaguar.dll";       Dir = "Jaguar" }
-    "ColecoVision"  = @{ Dll = "cores/coleco.dll";       Dir = "ColecoVision" }
-    "WonderSwan"    = @{ Dll = "cores/wswan.dll";        Dir = "WonderSwan";    TestRom = "wswan.ws" }
-    "NGP"           = @{ Dll = "cores/ngp.dll";          Dir = "NGP";           TestRom = "ngp.ngp" }
-    "PCFX"          = @{ Dll = "cores/pcfx.dll";         Dir = "PCFX";          TestRom = "pcfx.cue" }
-    "3DO"           = @{ Dll = "cores/3do.dll";          Dir = "3DO";           TestRom = "3do.iso" }
-    "PlayStation2"  = @{ Dll = "cores/ps2.dll";          Dir = "PlayStation2" }
-    "PS2-Play"      = @{ Dll = "cores/ps2_play.dll";     Dir = "PlayStation2" }
-    "PSP"           = @{ Dll = "cores/psp.dll";          Dir = "PSP" }
-    "GameCube"      = @{ Dll = "cores/gamecube.dll";     Dir = "GameCube" }
-    "3DS"           = @{ Dll = "cores/3ds.dll";          Dir = "3DS" }
-    "DOS"           = @{ Dll = "cores/dosbox_pure.dll";  Dir = "DOS" }
-    "PC98"          = @{ Dll = "cores/pc98.dll";         Dir = "PC98" }
-    "FMTowns"       = @{ Dll = "cores/fmtowns.dll";      Dir = "FMTowns" }
-    "Zeebo"         = @{ Dll = "cores/zeebo.dll";        Dir = "Zeebo" }
+    "Arcade-FBNeo"  = @{ Dll = "cores/arcade_fbneo.dll"; Dir = "Arcade"; Exts = ".zip" }
+    "Arcade-MAME03" = @{ Dll = "cores/mame2003.dll";     Dir = "Arcade"; Exts = ".zip" }
+    "Arcade-MAME10" = @{ Dll = "cores/mame2010.dll";     Dir = "Arcade"; Exts = ".zip" }
+    "NES"           = @{ Dll = "cores/nes.dll";          Dir = "NES"; Exts = ".nes", ".zip" }
+    "SNES"          = @{ Dll = "cores/snes.dll";         Dir = "SNES"; Exts = ".sfc", ".smc", ".zip" }
+    "Genesis"       = @{ Dll = "cores/genesis.dll";      Dir = "Genesis"; Exts = ".md", ".gen", ".bin", ".zip" }
+    "MasterSystem"  = @{ Dll = "cores/sms.dll";          Dir = "MasterSystem"; Exts = ".sms", ".gg", ".zip" }
+    "MegaCD"        = @{ Dll = "cores/genesis.dll";      Dir = "MegaCD"; Exts = ".chd", ".cue" }
+    "32X"           = @{ Dll = "cores/32x.dll";          Dir = "32X"; Exts = ".32x", ".zip" }
+    "GameBoy"       = @{ Dll = "cores/gb.dll";           Dir = "GameBoy"; Exts = ".gb", ".gbc", ".zip" }
+    "GBA"           = @{ Dll = "cores/gba.dll";          Dir = "GBA"; Exts = ".gba", ".zip" }
+    "NDS"           = @{ Dll = "cores/nds.dll";          Dir = "NDS"; Exts = ".nds" }
+    "Nintendo64"    = @{ Dll = "cores/n64_parallel.dll"; Dir = "Nintendo64"; Exts = ".z64", ".n64", ".v64" }
+    "N64-Parallel"  = @{ Dll = "cores/n64_parallel.dll"; Dir = "Nintendo64"; Exts = ".z64", ".n64", ".v64" }
+    "N64-Mupen"     = @{ Dll = "cores/n64_mupen.dll";    Dir = "Nintendo64"; Exts = ".z64", ".n64", ".v64" }
+    "N64-Generic"   = @{ Dll = "cores/n64.dll";          Dir = "Nintendo64"; Exts = ".z64", ".n64", ".v64" }
+    "PlayStation"   = @{ Dll = "cores/psx.dll";          Dir = "PlayStation"; Exts = ".chd", ".cue" }
+    "Saturn"        = @{ Dll = "cores/saturn.dll";       Dir = "Saturn"; Exts = ".chd", ".cue" }
+    "Dreamcast"     = @{ Dll = "cores/dreamcast.dll";    Dir = "Dreamcast"; Exts = ".chd", ".gdi", ".cdi" }
+    "TurboGrafx16"  = @{ Dll = "cores/pce.dll";          Dir = "TurboGrafx16"; Exts = ".pce", ".chd", ".cue", ".zip" }
+    "NeoGeo"        = @{ Dll = "cores/neogeo.dll";       Dir = "NeoGeo"; Exts = ".neo" }
+    "NeoGeo-CD"     = @{ Dll = "cores/neocd_alt.dll";    Dir = "NeoGeo"; Exts = ".chd", ".cue" }
+    "MSX"           = @{ Dll = "cores/msx.dll";          Dir = "MSX"; Exts = ".rom", ".mx1", ".mx2", ".dsk", ".zip" }
+    "Amiga"         = @{ Dll = "cores/amiga.dll";        Dir = "Amiga"; Exts = ".adf", ".hdf", ".lha", ".zip", ".chd" }
+    "C64"           = @{ Dll = "cores/c64.dll";          Dir = "C64"; Exts = ".d64", ".t64", ".prg", ".crt", ".zip" }
+    "ZXSpectrum"    = @{ Dll = "cores/spectrum.dll";     Dir = "ZXSpectrum"; Exts = ".tzx", ".tap", ".z80", ".sna", ".zip" }
+    "Atari2600"     = @{ Dll = "cores/atari2600.dll";    Dir = "Atari2600"; Exts = ".a26", ".zip" }
+    "Atari5200"     = @{ Dll = "cores/atari5200.dll";    Dir = "Atari5200";     TestRom = "atari5200.a52"; Exts = ".a52", ".zip" }
+    "Atari7800"     = @{ Dll = "cores/atari7800.dll";    Dir = "Atari7800"; Exts = ".a78", ".zip" }
+    "Lynx"          = @{ Dll = "cores/lynx.dll";         Dir = "Lynx";          TestRom = "lynx.lnx"; Exts = ".lnx", ".zip" }
+    "Jaguar"        = @{ Dll = "cores/jaguar.dll";       Dir = "Jaguar"; Exts = ".j64", ".jag" }
+    "ColecoVision"  = @{ Dll = "cores/coleco.dll";       Dir = "ColecoVision"; Exts = ".col", ".zip" }
+    "WonderSwan"    = @{ Dll = "cores/wswan.dll";        Dir = "WonderSwan";    TestRom = "wswan.ws"; Exts = ".ws", ".wsc", ".zip" }
+    "NGP"           = @{ Dll = "cores/ngp.dll";          Dir = "NGP";           TestRom = "ngp.ngp"; Exts = ".ngp", ".ngc", ".zip" }
+    "PCFX"          = @{ Dll = "cores/pcfx.dll";         Dir = "PCFX";          TestRom = "pcfx.cue"; Exts = ".chd", ".cue" }
+    "3DO"           = @{ Dll = "cores/3do.dll";          Dir = "3DO";           TestRom = "3do.iso"; Exts = ".chd", ".iso", ".cue" }
+    "PlayStation2"  = @{ Dll = "cores/ps2.dll";          Dir = "PlayStation2"; Exts = ".chd", ".iso" }
+    "PS2-Play"      = @{ Dll = "cores/ps2_play.dll";     Dir = "PlayStation2"; Exts = ".chd", ".iso" }
+    "PSP"           = @{ Dll = "cores/psp.dll";          Dir = "PSP"; Exts = ".chd", ".cso", ".iso" }
+    "GameCube"      = @{ Dll = "cores/gamecube.dll";     Dir = "GameCube"; Exts = ".rvz", ".gcm", ".iso" }
+    "3DS"           = @{ Dll = "cores/3ds.dll";          Dir = "3DS"; Exts = ".3ds", ".cci", ".cia" }
+    "DOS"           = @{ Dll = "cores/dosbox_pure.dll";  Dir = "DOS"; Exts = ".zip" }
+    "PC98"          = @{ Dll = "cores/pc98.dll";         Dir = "PC98"; Exts = ".hdi", ".fdi", ".d88", ".zip", ".rar" }
+    "FMTowns"       = @{ Dll = "cores/fmtowns.dll";      Dir = "FMTowns"; Exts = ".chd", ".cue", ".m3u", ".zip" }
+    "Zeebo"         = @{ Dll = "cores/zeebo.dll";        Dir = "Zeebo"; Exts = ".zip", ".7z", ".mod" }
 }
-
-# O que NAO e ROM.
-$naoRom = @(".txt",".nfo",".jpg",".png",".sav",".srm",".state",".bak",".log",".ini",".cfg",".xml",".dat")
 
 $targets = @()
 $pulados = @()
@@ -146,15 +144,13 @@ foreach ($sys in $map.Keys) {
     if (-not (Test-Path $dll)) { $pulados += "$sys (core ausente: $($cfg.Dll))"; continue }
 
     $romPath = $null
-    if ($cfg.Rom -and (Test-Path (Join-Path $app $cfg.Rom))) {
-        $romPath = $cfg.Rom
+    $fixo = Get-PinnedRom $app $sys
+    if ($fixo) {
+        $romPath = $fixo
     } elseif (Test-Path $romDir) {
-        $rom = Get-ChildItem $romDir -File -ErrorAction SilentlyContinue |
-               Where-Object { $naoRom -notcontains $_.Extension.ToLower() -and $_.Extension -ne "" } |
-               Sort-Object Name | Select-Object -First 1
-        if ($rom) {
-            $romPath = "roms/$($cfg.Dir)/$($rom.Name)"
-        }
+        # Relativo a app\, como o menu passa.
+        $rom = Find-Rom $romDir $cfg.Exts
+        if ($rom) { $romPath = "roms/" + $rom.Substring((Join-Path $app "roms").Length + 1) }
     }
     if (-not $romPath -and $cfg.TestRom) {
         $testRomDir = Join-Path $root "test_roms"

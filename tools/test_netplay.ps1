@@ -23,6 +23,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot "find_rom.ps1")
 # Bateria muda: o audio roda igual, mas nao sai na caixa de som.
 $env:SDL_AUDIO_DRIVER = "dummy"
 $app = Join-Path $root "app"
@@ -30,12 +31,12 @@ $exe = if ($env:KARAMELO_TEST_EXE) { $env:KARAMELO_TEST_EXE } else { Join-Path $
 if (-not (Test-Path $exe)) { Write-Host "Karamelo.exe nao encontrado"; exit 6 }
 
 $targets = @(
-    @{ Name = "GameBoy";      Core = "cores/gb.dll";     Exts = "*.gb","*.gbc" },
-    @{ Name = "GBA";          Core = "cores/gba.dll";    Exts = "*.gba" },
-    @{ Name = "NES";          Core = "cores/nes.dll";    Exts = "*.nes" },
-    @{ Name = "SNES";         Core = "cores/snes.dll";   Exts = "*.sfc","*.smc" },
-    @{ Name = "Genesis";      Core = "cores/genesis.dll"; Exts = "*.md","*.gen","*.bin" },
-    @{ Name = "MasterSystem"; Core = "cores/sms.dll";    Exts = "*.sms" }
+    @{ Name = "GameBoy";      Core = "cores/gb.dll";     Exts = ".gb",".gbc" },
+    @{ Name = "GBA";          Core = "cores/gba.dll";    Exts = ".gba" },
+    @{ Name = "NES";          Core = "cores/nes.dll";    Exts = ".nes" },
+    @{ Name = "SNES";         Core = "cores/snes.dll";   Exts = ".sfc",".smc" },
+    @{ Name = "Genesis";      Core = "cores/genesis.dll"; Exts = ".md",".gen",".bin" },
+    @{ Name = "MasterSystem"; Core = "cores/sms.dll";    Exts = ".sms" }
 )
 
 $port = 55600
@@ -45,11 +46,7 @@ foreach ($t in $targets) {
     if ($System -and $t.Name -ne $System) { continue }
     $coreFile = Join-Path $app ($t.Core -replace '/', '\')
     if (-not (Test-Path $coreFile)) { Write-Host ("  {0,-14} pulado: sem o core" -f $t.Name); continue }
-    $rom = $null
-    foreach ($e in $t.Exts) {
-        $rom = Get-ChildItem (Join-Path $app "roms\$($t.Name)") -Filter $e -File -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($rom) { break }
-    }
+    $rom = Find-Rom (Join-Path $app "roms\$($t.Name)") $t.Exts
     if (-not $rom) { Write-Host ("  {0,-14} pulado: sem jogo em roms\{0}" -f $t.Name); continue }
 
     $port++
@@ -58,8 +55,8 @@ foreach ($t in $targets) {
     $guestOut = Join-Path $env:TEMP "karamelo_np_guest_$port.txt"
     Remove-Item $hostOut, $guestOut -ErrorAction SilentlyContinue
 
-    $hostArgs = "--netplay-selftest host `"$($t.Core)`" `"$($rom.FullName)`" 127.0.0.1 $port $Frames `"$hostOut`""
-    $guestArgs = "--netplay-selftest guest `"$($t.Core)`" `"$($rom.FullName)`" 127.0.0.1 $port $Frames `"$guestOut`""
+    $hostArgs = "--netplay-selftest host `"$($t.Core)`" `"$rom`" 127.0.0.1 $port $Frames `"$hostOut`""
+    $guestArgs = "--netplay-selftest guest `"$($t.Core)`" `"$rom`" 127.0.0.1 $port $Frames `"$guestOut`""
     $h = Start-Process -FilePath $exe -WorkingDirectory $app -PassThru -WindowStyle Hidden -ArgumentList $hostArgs
     # O convidado chega com o jogo do host ja rodando: e o estado enviado que os iguala.
     Start-Sleep -Seconds $LateJoinSeconds
@@ -100,7 +97,7 @@ foreach ($t in $targets) {
     # nao encontrada). Aparece aqui para nao ser esquecido, mas nao reprova o build.
     $knownUnstable = $t.Name -eq "GBA"
     $word = if ($knownUnstable -and -not $pass) { "INSTAVEL (problema conhecido)" } elseif (-not $pass) { "FALHOU" } elseif ($healed) { "PASSOU reenviando o estado" } else { "PASSOU" }
-    Write-Host ("  {0,-14} {1}  ({2})" -f $t.Name, $word, $rom.Name)
+    Write-Host ("  {0,-14} {1}  ({2})" -f $t.Name, $word, [IO.Path]::GetFileName($rom))
     Write-Host ("      host:  codigo $hostCode  " + $hostLine.Trim())
     Write-Host ("      guest: codigo $guestCode  " + $guestLine.Trim())
     Write-Host ("      imagem: $videoSame iguais, $videoDiff diferentes" + $(if ($videoFirstDiff) { " (primeira no quadro $videoFirstDiff)" } else { "" }))
