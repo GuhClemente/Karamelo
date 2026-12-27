@@ -1373,7 +1373,14 @@ TEST_CASE(WebAdmin_FoldersAndLaunchPathsStayInside)
     ASSERT_STR_EQ(WebAdminResolveLaunchPath("roms/Saturn/Jogos HD (D)"), "");       // a folder is not a game
     ASSERT_STR_EQ(WebAdminResolveLaunchPath("roms/Saturn/../../Config/x.cue"), "");
     ASSERT_STR_EQ(WebAdminResolveLaunchPath("Config/karamelo.cfg"), "");
-    ASSERT_STR_EQ(WebAdminResolveLaunchPath("port:OpenMotoRacer"), "port:OpenMotoRacer");
+    WebAdminHooks hooks{};
+    hooks.get_installed_ports = [] { return std::vector<std::pair<std::string, std::string>>{{"OpenMotoRacer", "Moto Racer"}}; };
+    WebAdminRegisterHooks(hooks);
+    const std::string installed = WebAdminResolveLaunchPath("port:OpenMotoRacer");
+    const std::string missing = WebAdminResolveLaunchPath("port:OutroPort");
+    WebAdminRegisterHooks(WebAdminHooks{});
+    ASSERT_STR_EQ(installed, "port:OpenMotoRacer");
+    ASSERT_STR_EQ(missing, ""); // would start a download
     ASSERT_STR_EQ(WebAdminResolveLaunchPath("port:../x"), "");
 }
 

@@ -944,7 +944,11 @@ std::string WebAdminResolveLaunchPath(const std::string& param)
 		const std::string id = param.substr(5);
 		for (char c : id)
 			if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') return "";
-		return id.empty() ? "" : param;
+		// Only installed ports: launching any other one would download it
+		if (g_hooks.get_installed_ports)
+			for (const auto& p : g_hooks.get_installed_ports())
+				if (p.first == id) return param;
+		return "";
 	}
 
 	// Anything in the player's own history, wherever it is
