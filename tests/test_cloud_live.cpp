@@ -1467,7 +1467,9 @@ TEST_CASE(WebAdmin_IdleConnectionDoesNotBlockTheRest)
     int idle = PanelConnect(c.port);
     ASSERT_TRUE(idle >= 0);
     auto t0 = std::chrono::steady_clock::now();
-    ASSERT_TRUE(Has(c.Send("GET", "/"), "200 OK"));
+    // A short answer on purpose: on some PCs Windows itself holds large local
+    // pages for 19 s, whatever program serves them.
+    ASSERT_TRUE(Has(c.Send("GET", "/api/status"), "401"));
     ASSERT_TRUE(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
     t0 = std::chrono::steady_clock::now();
     WebAdminStop(); // with someone still connected
@@ -1513,8 +1515,14 @@ TEST_CASE(WebAdmin_TrustedDeviceSkipsPinButNotForDeleting)
     const std::string del = "{\"system\":\"SNES\",\"filename\":\"b.sfc\"}";
     ASSERT_TRUE(Has(c.Send("POST", "/api/roms/delete", del), "pin_required"));
     ASSERT_TRUE(std::filesystem::exists("roms/SNES/b.sfc"));
+    // Replacing destroys the old file just the same; a new name does not
+    ASSERT_TRUE(Has(c.Send("GET", "/api/upload/check?system=SNES&filename=b.sfc&size=4"), "\"pin_required\":true"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=b.sfc&overwrite=1", "novo"), "pin_required"));
+    ASSERT_EQ((size_t)std::filesystem::file_size("roms/SNES/b.sfc"), (size_t)1);
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=c.sfc&overwrite=1", "novo"), "200 OK"));
     ASSERT_TRUE(Has(c.Send("POST", "/api/confirm-pin", "{\"pin\":\"0000\"}"), "invalid_pin"));
     ASSERT_TRUE(Has(c.Send("POST", "/api/confirm-pin", std::string("{\"pin\":\"") + WebAdminGetPin() + "\"}"), "200 OK"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=b.sfc&overwrite=1", "novo"), "200 OK"));
     ASSERT_TRUE(Has(c.Send("POST", "/api/roms/delete", del), "\"deleted\":1"));
 
     // The device id alone, a wrong key, or the id passed off as a session: refused
@@ -1528,7 +1536,7 @@ TEST_CASE(WebAdmin_TrustedDeviceSkipsPinButNotForDeleting)
     }
 
     // Removed in the menu: out at once
-    WebAdminForgetDevice(id);
+    ASSERT_TRUE(WebAdminForgetDevice(id));
     ASSERT_TRUE(Has(c.Send("GET", "/api/status"), "401"));
 
     // "Sair" ends the trust too

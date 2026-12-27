@@ -57,8 +57,8 @@ void        WebAdminRegeneratePin();
 
 // Devices allowed in without the PIN
 std::vector<WebTrustedDeviceInfo> WebAdminGetTrustedDevices();
-void        WebAdminForgetDevice(const std::string& id);
-void        WebAdminForgetAllDevices();
+bool        WebAdminForgetDevice(const std::string& id); // false: could not be saved to disk
+bool        WebAdminForgetAllDevices();
 void        WebAdminSetDeviceStorePath(const std::string& path); // for tests
 
 // Runtime Subsystem Hooks (Decoupled from Core/Menu for Clean Architecture & Unit Tests)

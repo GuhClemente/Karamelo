@@ -613,29 +613,31 @@ std::vector<WebTrustedDeviceInfo> WebAdminGetTrustedDevices()
 	return out;
 }
 
-static void ForgetDeviceLocked(const std::string& id)
+// False when the list could not be written: the device is out now, but would be
+// trusted again after a restart.
+static bool ForgetDeviceLocked(const std::string& id)
 {
 	g_device_sessions.erase(id);
 	auto it = std::remove_if(g_devices.begin(), g_devices.end(), [&](const TrustedDevice& d) { return d.id == id; });
-	if (it == g_devices.end()) return;
+	if (it == g_devices.end()) return true;
 	g_devices.erase(it, g_devices.end());
-	SaveDevicesLocked();
+	return SaveDevicesLocked();
 }
 
-void WebAdminForgetDevice(const std::string& id)
+bool WebAdminForgetDevice(const std::string& id)
 {
 	std::lock_guard<std::mutex> lk(g_web_mutex);
 	LoadDevicesLocked();
-	ForgetDeviceLocked(id);
+	return ForgetDeviceLocked(id);
 }
 
-void WebAdminForgetAllDevices()
+bool WebAdminForgetAllDevices()
 {
 	std::lock_guard<std::mutex> lk(g_web_mutex);
 	g_devices_loaded = true;
 	g_devices.clear();
 	g_device_sessions.clear();
-	SaveDevicesLocked();
+	return SaveDevicesLocked();
 }
 
 // "Celular Android (Chrome)": enough to tell the devices apart in the list.
@@ -2014,7 +2016,7 @@ input:checked + .slider:before {
     <div id="pin-modal" class="pin-modal" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
       <div class="card">
         <h3 id="pin-modal-title" style="color:var(--gold-primary);margin-bottom:8px;">Confirme o PIN</h3>
-        <p style="color:var(--text-muted);font-size:13px;">Este aparelho entra sem PIN. Para apagar jogos, digite o PIN que aparece no Karamelo.</p>
+        <p style="color:var(--text-muted);font-size:13px;">Este aparelho entra sem PIN. Para apagar ou substituir jogos, digite o PIN que aparece no Karamelo.</p>
         <div class="row">
           <input type="password" inputmode="numeric" id="pin-modal-input" maxlength="4" placeholder="PIN" class="pin-field" aria-label="PIN">
           <button id="pin-modal-ok" class="btn-primary btn-sm">Confirmar</button>
@@ -3061,6 +3063,7 @@ async function uploadFiles(files,destSys){
     let over='';
     if(chk.error==='exists'){
       if(!confirm('Já existe "'+f.name+'" nesta pasta. Substituir pelo novo?')){skipped.push(f.name);continue;}
+      if(chk.pin_required&&!(await askPin())){skipped.push(f.name);continue;}
       over='&overwrite=1';chk.error='';
     }
     if(chk.error){bad.push(f.name+': '+errText(chk.error));continue;}
@@ -3421,6 +3424,12 @@ using WebSocketHandle = SOCKET;
 using WebSocketHandle = int;
 #endif
 
+// A trusted device types the PIN again before anything that destroys a file
+static bool NeedsPin(const WebSession& s)
+{
+	return s.via_device && (int64_t)time(NULL) - s.pin_verified_utc >= 600;
+}
+
 static constexpr uint64_t kMaxUploadBytes = 64ull * 1024 * 1024 * 1024;
 
 struct UploadTarget
@@ -3473,7 +3482,7 @@ static UploadTarget ResolveUpload(const std::string& query, uint64_t size, bool 
 
 // Streams the file to disk next to its final name and renames it at the end, so
 // a dropped connection never leaves half a game behind nor destroys the old one.
-static void ReceiveUpload(WebSocketHandle cli, const std::string& query, const std::string& first, uint64_t size)
+static void ReceiveUpload(WebSocketHandle cli, const std::string& query, const std::string& first, uint64_t size, bool needs_pin)
 {
 	auto refuse = [&](const char* status, const std::string& err) {
 		SendRejectAndDrain(cli, status, "{\"error\":" + JsonQuote(err) + "}");
@@ -3481,6 +3490,10 @@ static void ReceiveUpload(WebSocketHandle cli, const std::string& query, const s
 	const bool overwrite = GetQueryParam(query, "overwrite") == "1";
 	UploadTarget t = ResolveUpload(query, size, overwrite);
 	if (!t.error.empty()) { refuse(t.status, t.error); return; }
+	{
+		std::error_code ec;
+		if (needs_pin && overwrite && fs::exists(t.dest, ec)) { refuse("403 Forbidden", "pin_required"); return; }
+	}
 
 #ifdef _WIN32
 	DWORD idle = 30000;
@@ -3529,7 +3542,7 @@ static void ReceiveUpload(WebSocketHandle cli, const std::string& query, const s
 	if (ok && complete)
 	{
 		// Someone else may have sent the same name meanwhile
-		if (!overwrite && fs::exists(t.dest, ec))
+		if ((!overwrite || needs_pin) && fs::exists(t.dest, ec))
 		{
 			fs::remove(part, ec);
 			SendHttpResponse(cli, "409 Conflict", "application/json", "{\"error\":\"exists\"}");
@@ -3626,7 +3639,7 @@ static void HandleClientConnection(
 						const size_t q = first_line.find('?') + 1;
 						const size_t q_end = first_line.find(' ', q);
 						ReceiveUpload(cli, first_line.substr(q, q_end == std::string::npos ? q_end : q_end - q),
-							req.substr(header_end + 4), (uint64_t)parsed);
+							req.substr(header_end + 4), (uint64_t)parsed, NeedsPin(up));
 						return;
 					}
 					if (parsed > kMaxBodyBytes)
@@ -4170,14 +4183,14 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 			first = false;
 		}
 		ss << "],\"pin_required\":"
-		   << (active_sess.via_device && (int64_t)time(NULL) - active_sess.pin_verified_utc >= 600 ? "true" : "false") << "}";
+		   << (NeedsPin(active_sess) ? "true" : "false") << "}";
 		SendHttpResponse(cli, "200 OK", "application/json", ss.str());
 		return;
 	}
 
 	if (method == "POST" && path == "/api/roms/delete")
 	{
-		if (active_sess.via_device && (int64_t)time(NULL) - active_sess.pin_verified_utc >= 600)
+		if (NeedsPin(active_sess))
 		{
 			SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"pin_required\"}");
 			return;
@@ -4341,7 +4354,8 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 		const uint64_t size = (uint64_t)strtoull(GetQueryParam(query, "size").c_str(), nullptr, 10);
 		UploadTarget t = ResolveUpload(query, size, false);
 		SendHttpResponse(cli, "200 OK", "application/json",
-			"{\"error\":" + JsonQuote(t.error) + ",\"dest\":" + JsonQuote(t.shown) + "}");
+			"{\"error\":" + JsonQuote(t.error) + ",\"dest\":" + JsonQuote(t.shown) +
+			",\"pin_required\":" + (NeedsPin(active_sess) ? "true" : "false") + "}");
 		return;
 	}
 

@@ -2437,6 +2437,10 @@ static std::string DaysAgoText(int64_t when_utc) {
   return std::to_string(days) + Tr(" dias", " days");
 }
 
+static void WarnDeviceNotSaved() {
+  CoreSetToast(Tr("NAO DEU PARA GRAVAR: O APARELHO VOLTA AO REINICIAR", "COULD NOT SAVE: THE DEVICE RETURNS ON RESTART"), 240);
+}
+
 static void PopulateWebAdminDevices() {
   items.clear();
   current_title = Tr("Confiaveis", "Trusted");
@@ -6273,7 +6277,7 @@ static void MenuProcessKeyImpl(MenuKey key) {
           PopulateWebAdminNewPin();
         }
       } else if (item.action_id == 915 || item.action_id == 916) {
-        if (item.action_id == 916) WebAdminForgetAllDevices();
+        if (item.action_id == 916 && !WebAdminForgetAllDevices()) WarnDeviceNotSaved();
         WebAdminRegeneratePin();
         PopulateWebAdminSettings();
         SelectByAction(911, 4);
@@ -6281,11 +6285,11 @@ static void MenuProcessKeyImpl(MenuKey key) {
         s_web_admin_page = 1;
         PopulateWebAdminDevices();
       } else if (item.action_id == 914) {
-        WebAdminForgetAllDevices();
+        if (!WebAdminForgetAllDevices()) WarnDeviceNotSaved();
         PopulateWebAdminDevices();
       } else if (item.action_id >= kActionWebDeviceBase &&
                  item.action_id < kActionWebDeviceBase + (int)s_web_device_ids.size()) {
-        WebAdminForgetDevice(s_web_device_ids[item.action_id - kActionWebDeviceBase]);
+        if (!WebAdminForgetDevice(s_web_device_ids[item.action_id - kActionWebDeviceBase])) WarnDeviceNotSaved();
         PopulateWebAdminDevices();
       } else if (item.action_id == 912) {
         WebAdminOpenInBrowser();
