@@ -77,7 +77,7 @@ for %%S in (
     PlayStation PlayStation2 PSP
     NeoGeo NGP
     TurboGrafx16 PCFX
-    3DO ColecoVision WonderSwan Zeebo
+    3DO ColecoVision WonderSwan Zeebo Solarus
     DOS MSX Amiga C64 ZXSpectrum
     PC98 FMTowns
 ) do (

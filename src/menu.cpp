@@ -928,6 +928,8 @@ std::string MenuResolveCoreForPath(const std::string &file_path,
     return "cores/anybor.dll";
   if (ext == ".mod")
     return "cores/zeebo.dll";
+  if (ext == ".solarus")
+    return "cores/solarus.dll";
   if (ext == ".z64" || ext == ".n64" || ext == ".v64")
     return GetN64CoreDll();
   if (ext == ".nes" || ext == ".fds")
@@ -1491,7 +1493,8 @@ static const SystemCore kSystemCores[] = {
     {136, "cores/pc98.dll"},
     {137, "cores/fmtowns.dll"},
     {138, "cores/anybor.dll"},
-    {139, "cores/zeebo.dll"}
+    {139, "cores/zeebo.dll"},
+    {141, "cores/solarus.dll"}
 };
 
 // NULL above means the system has its own core selector; ask that instead.
@@ -1930,6 +1933,8 @@ void PopulateSystemsMenu() {
     items.push_back({"Sega 32X", ">", true, true, 126});
   if (SystemHasCore(109) && MenuIsSystemVisible(109))
     items.push_back({"SNES / Super Famicom", ">", true, true, 109});
+  if (SystemHasCore(141) && MenuIsSystemVisible(141))
+    items.push_back({"Solarus", ">", true, true, 141});
   if (SystemHasCore(111) && MenuIsSystemVisible(111))
     items.push_back({"TurboGrafx 16 / PCE", ">", true, true, 111});
   if (SystemHasCore(133) && MenuIsSystemVisible(133))
@@ -1958,7 +1963,7 @@ void PopulateSystemsMenu() {
   // Counted here rather than written down somewhere else: this is the list.
   g_system_count = 0;
   for (const auto &it : items)
-    if ((it.action_id >= 101 && it.action_id <= 139) || it.action_id == 140)
+    if (it.action_id >= 101 && it.action_id <= 141)
       g_system_count++;
 
   if (g_system_count == 0) {
@@ -3240,6 +3245,7 @@ void PopulateCoresList() {
     {"WonderSwan", "Beetle Cygne", "cores/wswan.dll"},
     {"Zeebo", "Zeebx", "cores/zeebo.dll"},
     {"OpenBOR", "AnyBOR", "cores/anybor.dll"},
+    {"Solarus", "Solarus", "cores/solarus.dll"},
     {"Arcade Model 1/2", "SM2-EMU", "cores/sm2.dll"}
   };
 
@@ -5980,7 +5986,7 @@ static void MenuProcessKeyImpl(MenuKey key) {
           UpdaterCheckAsync(true);
         }
         PopulateUpdate();
-      } else if (item.action_id >= 101 && item.action_id <= 139) {
+      } else if ((item.action_id >= 101 && item.action_id <= 139) || item.action_id == 141) {
         main_menu_saved_idx = selected_idx;
         if (item.action_id == 101) {
           current_state = STATE_BROWSE;
@@ -6099,6 +6105,9 @@ static void MenuProcessKeyImpl(MenuKey key) {
         } else if (item.action_id == 139) {
           current_state = STATE_BROWSE;
           PopulateBrowse("roms/Zeebo");
+        } else if (item.action_id == 141) {
+          current_state = STATE_BROWSE;
+          PopulateBrowse("roms/Solarus");
         }
       }
       // 140 (Ports & Recomp) is not in the 101-135 system range above, so it

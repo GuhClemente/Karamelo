@@ -1,0 +1,28 @@
+==========================================================================
+ Solarus (jogos de aventura feitos por fas, como o Mystery of Solarus DX)
+==========================================================================
+
+Core usado: cores/solarus.dll (Windows) | cores/solarus.so (Linux) | cores/solarus.dylib (macOS)
+
+Formato aceito nesta pasta:
+  .solarus (o arquivo do jogo, sem extrair).
+  Os jogos sao gratis no site oficial: https://www.solarus-games.org
+
+BIOS / firmware:
+  Nenhuma BIOS necessaria.
+
+Controles:
+  Cada jogo define os seus. No Mystery of Solarus DX: direcional ou
+  analogico para andar, e os botoes para acao, espada, itens e pausa.
+
+Salvando:
+  Use o salvamento do proprio jogo; ele fica em saves/Solarus/.
+  Este motor nao permite Save State, voltar no tempo (rewind) nem netplay.
+
+Opcoes (menu do jogo > opcoes do core; valem ao abrir o jogo de novo):
+  Picture size = widest   mostra mais do mapa nos lados, se o jogo permitir.
+  Keyboard     = enabled  manda o teclado para o jogo.
+
+Seguranca:
+  Um arquivo .solarus e um programa. Aqui ele roda preso: nao executa
+  comandos, nao abre DLLs e so grava na propria pasta de saves.

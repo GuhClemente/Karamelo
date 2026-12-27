@@ -146,7 +146,7 @@ bool WebAdminIsAllowedTargetSystem(const std::string& system_dir)
 		"PSX", "PS2", "PSP", "Arcade", "NeoGeo", "NeoGeoCD", "PCEngine", "PCFX",
 		"Atari2600", "Atari5200", "Atari7800", "Lynx", "Jaguar", "ColecoVision",
 		"WonderSwan", "NGP", "3DO", "MSX", "Amiga", "C64", "ZXSpectrum", "DOS",
-		"FMTowns", "PC98", "Zeebo", "bios/zeebx", "bios/zeebx/aparelho/soundfonts", "bios/zeebx/aparelho/shared/fonts",
+		"FMTowns", "PC98", "Zeebo", "Solarus", "bios/zeebx", "bios/zeebx/aparelho/soundfonts", "bios/zeebx/aparelho/shared/fonts",
 		"PlayStation", "PlayStation2", "Nintendo64", "GameBoy", "TurboGrafx16",
 		"Wii", "Vectrex", "VirtualBoy", "Ports", "ports"
 	};
@@ -183,7 +183,7 @@ bool WebAdminIsAllowedUploadExtension(const std::string& filename)
 		".wbfs", ".cia", ".sg", ".sgx", ".neo", ".cas", ".hdf", ".lha", ".t64", ".crt",
 		".a26", ".a52", ".a78", ".fdd", ".88d", ".d98", ".98d", ".2hd", ".tfd", ".nfd",
 		".dup", ".nhd", ".thd", ".hdm", ".xdf", ".hdd", ".d77",
-		".h0", ".h1", ".h2", ".h3", ".h4", ".h5", ".h6", ".pcfx", ".pak", ".bor", ".dosz"
+		".h0", ".h1", ".h2", ".h3", ".h4", ".h5", ".h6", ".pcfx", ".pak", ".bor", ".dosz", ".solarus"
 	};
 
 	for (const char* a : kAllowedExts)
@@ -220,7 +220,7 @@ bool WebAdminValidateMagicAndContent(const std::string& filename, const uint8_t*
 	{
 		std::string ext = filename.substr(dot);
 		std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return (char)tolower(c); });
-		if (ext == ".zip" && (len < 4 || memcmp(data, "PK\x03\x04", 4) != 0))
+		if ((ext == ".zip" || ext == ".solarus") && (len < 4 || memcmp(data, "PK\x03\x04", 4) != 0))
 			return false;
 		if (ext == ".chd" && (len < 8 || memcmp(data, "MComprHD", 8) != 0))
 			return false;

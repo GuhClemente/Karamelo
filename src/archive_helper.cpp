@@ -424,6 +424,7 @@ std::string ArchiveResolveCoreForPath(const std::string& file_path, const std::s
 	if (ext == ".cso") return "cores/psp.dll";
 	if (ext == ".pak" || ext == ".bor") return "cores/anybor.dll";
 	if (ext == ".mod") return "cores/zeebo.dll";
+	if (ext == ".solarus") return "cores/solarus.dll";
 	// Same table as MenuResolveCoreForPath in menu.cpp - .hdd is decided by the
 	// folder there too, so a game resolves to one core however it is opened.
 	if (ext == ".hdd") return (in("FMTowns") || in("Towns") || in("Marty")) ? "cores/fmtowns.dll" : "cores/pc98.dll";

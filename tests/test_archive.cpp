@@ -118,6 +118,21 @@ TEST_CASE(ArchiveResolveCoreIntelligentRouting)
 	ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/Zeebo/0x01015b00.mod", ""), "cores/zeebo.dll");
 }
 
+TEST_CASE(SolarusSystemResolverAndUpload)
+{
+    ASSERT_STR_EQ(ArchiveResolveCoreForPath("roms/Solarus/zsdx-v1.12.3.solarus", "roms/Solarus"), "cores/solarus.dll");
+    ASSERT_STR_EQ(ArchiveResolveCoreForPath("D:/Outra Pasta/zsdx.SOLARUS", ""), "cores/solarus.dll");
+    const SystemDef* sys = FindSystemById("Solarus");
+    ASSERT_TRUE(sys != nullptr);
+    ASSERT_STR_EQ(std::string(sys->rom_dir), "roms/Solarus");
+    ASSERT_FALSE(SystemIsKeyboardComputer("Solarus"));
+    ASSERT_TRUE(WebAdminIsAllowedTargetSystem("Solarus"));
+    const uint8_t zip[] = { 'P', 'K', 3, 4, 0, 0, 0, 0 };
+    const uint8_t exe[] = { 'M', 'Z', 0x90, 0, 3, 0, 0, 0 };
+    ASSERT_TRUE(WebAdminValidateMagicAndContent("zsdx.solarus", zip, sizeof zip));
+    ASSERT_FALSE(WebAdminValidateMagicAndContent("zsdx.solarus", exe, sizeof exe));
+}
+
 TEST_CASE(ZeeboSystemRegistryWebAdminAndRomEntry)
 {
 	// Registry count must stay locked to APP_SYSTEM_COUNT + 1 (Ports & Recomp).

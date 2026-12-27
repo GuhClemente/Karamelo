@@ -132,6 +132,7 @@ $map = [ordered]@{
     "PC98"          = @{ Dll = "cores/pc98.dll";         Dir = "PC98"; Exts = ".hdi", ".fdi", ".d88", ".zip", ".rar" }
     "FMTowns"       = @{ Dll = "cores/fmtowns.dll";      Dir = "FMTowns"; Exts = ".chd", ".cue", ".m3u", ".zip" }
     "Zeebo"         = @{ Dll = "cores/zeebo.dll";        Dir = "Zeebo"; Exts = ".zip", ".7z", ".mod" }
+    "Solarus"       = @{ Dll = "cores/solarus.dll";      Dir = "Solarus"; Exts = ".solarus" }
 }
 
 $targets = @()

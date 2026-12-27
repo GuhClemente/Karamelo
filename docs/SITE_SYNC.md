@@ -3277,3 +3277,32 @@ Novidades para o jogador:
 Texto para o campo `notes` do `version.json` (os scripts de empacotamento mantêm o texto da versão anterior, então troque antes do deploy):
 
 > TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. MS-DOS: jogos em .7z, .rar e CD comprimido agora abrem. Painel web: jogos em pastas e em outro disco, envio de jogos grandes e opção de confiar no aparelho. Novos ports: Alien Trilogy: Enhanced Version (Windows) e Moto Racer (Windows e Linux; precisa do jogo original).
+
+---
+
+## 86. Próxima versão (depois da 0.992) — Solarus (39º Sistema / 44º Motor)
+
+**Estado**: em desenvolvimento, iniciado em 27/12/2026. **Não publique nada desta seção** antes de o `version.json` do site trazer uma versão posterior à 0.992. Até lá valem **38 sistemas e 43 motores**.
+Contagens quando sair: **39 sistemas, 44 motores** (45 arquivos de core). Os ports não mudam.
+
+- **Solarus (novo sistema)**: jogos de aventura feitos por fãs no motor livre [Solarus](https://www.solarus-games.org), como o *The Legend of Zelda: Mystery of Solarus DX*. Abrem direto pelo menu do Karamelo, como qualquer console, sem o programa do Solarus.
+- **Core próprio**: feito para o Karamelo sobre o motor oficial 2.1.4 (GPL-3.0). Crédito do motor: **Solarus Team**.
+- **Imagem, som e controle** passam pelo Karamelo: filtros CRT, volume e mapeamento do controle funcionam. Jogos com efeitos de vídeo (shaders) também rodam.
+- **Tela larga opcional**: nas opções do core, para os jogos que permitem (o Mystery of Solarus DX vai de 320x240 para 400x240).
+- **Mais seguro que abrir o jogo no programa original**: um arquivo `.solarus` é um programa. No Karamelo ele roda preso: não executa comandos, não abre DLLs, não lê nem grava fora da própria pasta de saves, e tem limite de memória. Não escreva "100% seguro".
+- **Limites (diga no guia)**: sem Save State, rewind e netplay, porque o motor não permite. O jogador usa o salvamento do próprio jogo.
+
+| Campo | Valor |
+|---|---|
+| **Nome do Sistema** | **Solarus** |
+| **Arquivo do Core** | `cores/solarus.dll` (Windows x64) · `cores/solarus.so` (Linux x64) · `cores/solarus.dylib` (macOS ARM64, **ainda não compilado**) |
+| **Pasta de Jogos (`roms/`)** | **`roms/Solarus/`** |
+| **Extensão Aceita** | **`.solarus`** |
+| **BIOS** | 🟢 Nenhuma (*Zero Configuração*) |
+| **Saves** | `saves/Solarus/` (salvamento do próprio jogo) |
+| **Upload via Web Studio LAN** | Liberado para o destino `Solarus` (`.solarus`) |
+| **Onde obter jogos** | https://www.solarus-games.org — o Karamelo não inclui jogos |
+
+Texto sugerido para o site:
+
+> **Solarus** — aventuras feitas por fãs, direto no menu. Coloque o arquivo `.solarus` em `roms/Solarus/` e jogue com o seu controle, com filtros CRT e tela larga opcional.

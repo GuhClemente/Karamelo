@@ -6032,6 +6032,7 @@ static bool CoreLoad(const char* core_dll_path)
 	else if (strstr(core_dll_path, "pc98")) loaded_core_name = "PC-98";
 	else if (strstr(core_dll_path, "anybor")) loaded_core_name = "OpenBOR";
 	else if (strstr(core_dll_path, "zeebo") || strstr(core_dll_path, "zeebx")) loaded_core_name = "Zeebo";
+	else if (strstr(core_dll_path, "solarus")) loaded_core_name = "Solarus";
 	else if (strstr(core_dll_path, "sm2")) loaded_core_name = "Sega Model 1/2";
 	else if (strstr(core_dll_path, "arcade") || strstr(core_dll_path, "fbneo") || strstr(core_dll_path, "mame") || strstr(core_dll_path, "hikaru")) loaded_core_name = "Arcade";
 	LeaveCriticalSection(&name_lock);

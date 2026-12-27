@@ -35,11 +35,11 @@
 // One entry per system in the main menu, and every one of them now has a
 // core behind it in cores/. Rows whose DLL is absent are hidden at build
 // time by SystemHasCore(), so this and the menu cannot drift apart.
-#define APP_SYSTEM_COUNT 38
+#define APP_SYSTEM_COUNT 39
 
 // Two different figures, because they are different things:
 //   FILES   - .dll files in cores/, what the About page counts at runtime
-//   ENGINES - distinct emulators, which is what "43 cores" ought to mean
+//   ENGINES - distinct emulators, which is what "44 cores" ought to mean
 // They differ by one: n64_parallel.dll is a byte-for-byte copy of n64.dll
 // under a second name, and both are referenced - the menu loads
 // n64_parallel.dll by name and n64.dll is the generic last resort. The
@@ -53,7 +53,7 @@
 // Measured, not estimated: hash every .dll in cores/ and count distinct
 // digests. Re-measure after adding or removing a core - these two numbers had
 // already drifted five files and two engines behind reality once.
-#define APP_CORE_FILES   44
-#define APP_CORE_ENGINES 43
+#define APP_CORE_FILES   45
+#define APP_CORE_ENGINES 44
 
 #endif
