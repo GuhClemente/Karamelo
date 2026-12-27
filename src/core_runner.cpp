@@ -40,6 +40,7 @@
 #include "input_map.h"
 #include "gamepad_sdl.h"
 #include "archive_helper.h"
+#include "dos_content.h"
 #include "retroachievements.h"
 #include "karamelo_math.h"
 #include "osd.h"
@@ -4647,7 +4648,27 @@ static DWORD WINAPI CoreExecutionThreadProc(LPVOID lpParam)
 		 ((core_dll.find("zeebo") != std::string::npos || core_dll.find("zeebx") != std::string::npos) && rom_ext != ".rar"));
 
 	std::string inner_rom_path = rom_path;
-	if (ArchiveIsCompressed(rom_path) && !core_reads_archive)
+	if (core_dll.find("dosbox") != std::string::npos)
+	{
+		std::string prepared;
+		const DosContent result = DosPrepareContent(rom_path, "cache", prepared,
+			[] { CoreSetToast(Tr("PREPARANDO O JOGO (SO NA 1a VEZ)...", "PREPARING GAME (FIRST TIME ONLY)..."), 3600); },
+			[] { return InterlockedCompareExchange(&s_stop_requested, 0, 0) != 0; });
+		if (result == DosContent::Prepared)
+		{
+			CoreLogPrintf(RETRO_LOG_INFO, "[DOS] aberto por uma copia pronta: %s", prepared.c_str());
+			inner_rom_path = rom_path = prepared;
+			CoreSetToast(Tr("JOGO PRONTO", "GAME READY"), 60);
+		}
+		else if (result == DosContent::Failed)
+		{
+			CoreLogPrintf(RETRO_LOG_ERROR, "[DOS] nao consegui preparar %s", rom_path.c_str());
+			CoreSetToast(Tr("NAO DEU PARA PREPARAR O JOGO: ARQUIVO RUIM OU DISCO CHEIO", "COULD NOT PREPARE GAME: BAD FILE OR DISK FULL"), 300);
+			InterlockedExchange(&g_core_state, CORE_STATE_IDLE);
+			return 0;
+		}
+	}
+	else if (ArchiveIsCompressed(rom_path) && !core_reads_archive)
 	{
 		std::string extracted_rom, extracted_core;
 		if (ArchiveExtractRom(rom_path, extracted_rom, extracted_core))

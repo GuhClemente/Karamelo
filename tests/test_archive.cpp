@@ -1,6 +1,7 @@
 #include "karamelo_math.h"
 #include "test_framework.h"
 #include "archive_helper.h"
+#include "dos_content.h"
 #include "app_info.h"
 #include "system_registry.h"
 #include "web_admin.h"
@@ -519,4 +520,149 @@ TEST_CASE(ArchiveDiscTakesTheArchiveName)
 	ASSERT_EQ(1, CopyLooseSaves(saves.string(), "FMTowns", "FMTowns", "x", "x"));
 	ASSERT_TRUE(get(saves / "Arcade" / "mame" / "nvram" / "mk" / "nvram") == "scores");
 	fs::remove_all(base, ec);
+}
+
+// A 24-frame CD made by "chdman createcd" (compressed). DOSBox Pure mounts nothing from
+// one of these; it needs what "chdman copy -c none" makes of it, whose CRC is below.
+static const unsigned char TINY_CHD[] = {
+	77,67,111,109,112,114,72,68,0,0,0,124,0,0,0,5,99,100,108,122,99,100,122,108,99,100,102,108,
+	0,0,0,0,0,0,0,0,0,0,229,128,0,0,0,0,0,0,2,57,0,0,0,0,0,0,0,124,
+	0,0,76,128,0,0,9,144,64,186,125,160,88,128,88,177,151,28,124,110,234,60,78,134,11,173,17,152,
+	202,166,150,202,245,188,123,220,198,5,81,142,18,4,40,53,135,171,24,149,0,0,0,0,0,0,0,0,
+	0,0,0,0,0,0,0,0,0,0,0,0,67,72,84,50,1,0,0,89,0,0,0,0,0,0,0,0,
+	84,82,65,67,75,58,49,32,84,89,80,69,58,77,79,68,69,49,95,82,65,87,32,83,85,66,84,89,
+	80,69,58,78,79,78,69,32,70,82,65,77,69,83,58,50,52,32,80,82,69,71,65,80,58,48,32,80,
+	71,84,89,80,69,58,77,79,68,69,49,32,80,71,83,85,66,58,78,79,78,69,32,80,79,83,84,71,
+	65,80,58,48,0,0,0,101,237,196,89,10,130,0,20,0,64,211,32,53,40,19,74,133,180,160,13,108,
+	1,91,238,127,181,78,240,110,48,243,49,201,44,205,230,137,36,73,146,162,138,114,185,200,37,73,146,20,
+	86,175,214,213,70,146,36,73,97,187,166,237,182,146,36,73,10,59,28,247,253,32,73,146,164,176,211,249,
+	114,189,73,146,36,41,236,241,124,141,119,73,146,36,133,253,166,247,231,43,73,146,164,176,63,99,96,24,
+	5,163,96,228,2,0,0,0,102,237,196,75,10,130,0,20,0,192,107,101,6,165,65,89,80,42,164,5,
+	89,129,165,208,239,254,91,79,240,110,48,179,152,100,158,46,102,137,36,73,146,162,242,245,114,149,73,146,
+	36,41,108,179,45,118,123,73,146,36,133,149,85,125,56,74,146,36,41,236,114,106,218,179,36,73,146,194,
+	186,219,253,113,149,36,73,82,216,48,246,207,151,36,73,146,194,222,159,239,239,47,73,146,164,176,9,99,
+	96,24,5,163,96,228,2,0,0,0,101,237,196,89,10,130,0,20,0,192,43,155,6,169,65,153,80,42,
+	164,5,109,96,11,216,114,207,78,240,110,48,243,49,105,54,79,102,169,36,73,146,162,150,139,188,40,37,
+	73,146,20,182,174,54,245,74,146,36,73,97,109,183,221,53,146,36,73,10,219,247,195,225,40,73,146,164,
+	176,203,245,118,58,75,146,36,41,236,53,222,31,79,73,146,36,133,189,63,223,223,36,73,146,164,176,63,
+	99,96,24,5,163,96,228,2,0,0,0,0,12,0,0,0,0,0,229,186,107,7,0,0,0,1,17,11,
+	28,74,204,249,72,203,241,28,175,
+};
+static const unsigned TINY_RAW_CRC = 0x18f87c31u;
+static const size_t TINY_RAW_SIZE = 78336;
+
+static std::string ReadAll(const std::filesystem::path& p)
+{
+	std::ifstream f(p, std::ios::binary);
+	return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+static unsigned PlainCrc(const std::string& s)
+{
+	unsigned c = 0xFFFFFFFFu;
+	for (unsigned char b : s)
+	{
+		c ^= b;
+		for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1)));
+	}
+	return ~c;
+}
+
+TEST_CASE(DosContentIsMadeReadableForDosbox)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path root = fs::temp_directory_path() / "karamelo_test_dos";
+	fs::remove_all(root, ec);
+	fs::create_directories(root / "jogo" / "media" / "vazia", ec);
+	{
+		std::ofstream(root / "jogo" / "media" / "cd.xxx", std::ios::binary).write((const char*)TINY_CHD, sizeof(TINY_CHD));
+		std::ofstream(root / "jogo" / "GAME.EXE", std::ios::binary) << "MZ programa";
+		std::ofstream(root / "solto.chd", std::ios::binary).write((const char*)TINY_CHD, sizeof(TINY_CHD));
+		std::ofstream(root / "ruim.7z", std::ios::binary) << "isto nao e um 7z";
+	}
+	const std::string cache = (root / "cache").string();
+	std::string out;
+	int work = 0;
+	auto on_work = [&] { work++; };
+
+	// A loose disc: byte for byte what chdman writes, and only once.
+	const std::string loose = (root / "solto.chd").string();
+	ASSERT_TRUE(ChdIsCompressed(loose));
+	ASSERT_TRUE(DosPrepareContent(loose, cache, out, on_work) == DosContent::Prepared);
+	const std::string raw = ReadAll(out);
+	ASSERT_EQ(raw.size(), TINY_RAW_SIZE);
+	ASSERT_EQ(PlainCrc(raw), TINY_RAW_CRC);
+	ASSERT_STR_EQ(fs::path(out).filename().string(), "solto.chd");
+	const std::string ready = out;
+	ASSERT_TRUE(DosPrepareContent(loose, cache, out, on_work) == DosContent::Prepared);
+	ASSERT_EQ(work, 1);
+	ASSERT_TRUE(DosPrepareContent(ready, cache, out, on_work) == DosContent::AsIs);
+	ASSERT_STR_EQ(out, ready);
+
+	// A .zip with a disc inside comes out with every file, the disc uncompressed.
+	const std::string packed = (root / "Jogo Bom.zip").string();
+	{
+		// Zipped under another name, or DosWriteZip would uncompress it here already.
+		ASSERT_TRUE(DosWriteZip((root / "jogo").string(), packed));
+		std::string z = ReadAll(packed);
+		for (size_t at = z.find("cd.xxx"); at != std::string::npos; at = z.find("cd.xxx", at + 1)) z.replace(at, 6, "cd.chd");
+		std::ofstream(packed, std::ios::binary | std::ios::trunc) << z;
+	}
+	ASSERT_TRUE(DosPrepareContent(packed, cache, out, on_work) == DosContent::Prepared);
+	ASSERT_EQ(work, 2);
+	ASSERT_STR_EQ(fs::path(out).filename().string(), "Jogo Bom.zip");
+	ASSERT_FALSE(fs::exists(fs::path(out).parent_path() / "x"));
+	const std::string seen = (root / "visto").string();
+	ASSERT_TRUE(ArchiveExtractAll(out, seen));
+	ASSERT_EQ(PlainCrc(ReadAll(fs::path(seen) / "media" / "cd.chd")), TINY_RAW_CRC);
+	ASSERT_STR_EQ(ReadAll(fs::path(seen) / "GAME.EXE"), "MZ programa");
+	ASSERT_TRUE(fs::is_directory(fs::path(seen) / "media" / "vazia"));
+
+	// A hard disk and its CD, in an archive or loose in a folder: the disk is C: (the
+	// overlay), the CD of the same name comes first, the other disk stays in the list.
+	const fs::path set = root / "par";
+	fs::create_directories(set, ec);
+	for (const char* n : { "a v1.vhd", "b v2.vhd" }) std::ofstream(set / n, std::ios::binary) << "disco";
+	for (const char* n : { "a outro.xxx", "b v2.xxx" }) std::ofstream(set / n, std::ios::binary).write((const char*)TINY_CHD, sizeof(TINY_CHD));
+	const std::string pair = (root / "Par.zip").string();
+	ASSERT_TRUE(DosWriteZip(set.string(), pair));
+	{
+		std::string z = ReadAll(pair);
+		for (size_t at = z.find(".xxx"); at != std::string::npos; at = z.find(".xxx", at + 1)) z.replace(at, 4, ".chd");
+		std::ofstream(pair, std::ios::binary | std::ios::trunc) << z;
+	}
+	const std::string sep(1, (char)fs::path::preferred_separator);
+	ASSERT_TRUE(DosPrepareContent(pair, cache, out, on_work) == DosContent::Prepared);
+	ASSERT_STR_EQ(fs::path(out).filename().string(), "Par.m3u8");
+	ASSERT_STR_EQ(ReadAll(out), "#EXT-DOSBOX-PURE-OVERLAY\nx" + sep + "b v2.vhd\nx" + sep + "b v2.chd\nx" + sep + "a outro.chd\nx" + sep + "a v1.vhd\n");
+	ASSERT_EQ(PlainCrc(ReadAll(fs::path(out).parent_path() / "x" / "b v2.chd")), TINY_RAW_CRC);
+	work = 0;
+	ASSERT_TRUE(DosPrepareContent(pair, cache, out, on_work) == DosContent::Prepared);
+	ASSERT_EQ(work, 0);
+
+	fs::remove(set / "a v1.vhd", ec);
+	fs::remove(set / "a outro.xxx", ec);
+	const std::string disk = (set / "b v2.vhd").string();
+	ASSERT_TRUE(DosPrepareContent(disk, cache, out, on_work) == DosContent::AsIs); // no CD there
+	fs::rename(set / "b v2.xxx", set / "cd.chd", ec);
+	ASSERT_TRUE(DosPrepareContent(disk, cache, out, on_work) == DosContent::Prepared);
+	ASSERT_STR_EQ(fs::path(out).filename().string(), "b v2.m3u8");
+	ASSERT_TRUE(ReadAll(out).find(fs::absolute(disk).string() + "\n") != std::string::npos);
+	ASSERT_EQ(PlainCrc(ReadAll(fs::path(out).parent_path() / "cd.chd")), TINY_RAW_CRC);
+
+	// Without a disc a .zip is DOSBox's own business; a broken .7z leaves nothing behind.
+	fs::remove(root / "jogo" / "media" / "cd.xxx", ec);
+	const std::string plain = (root / "Simples.zip").string();
+	ASSERT_TRUE(DosWriteZip((root / "jogo").string(), plain));
+	ASSERT_TRUE(DosPrepareContent(plain, cache, out, on_work) == DosContent::AsIs);
+	const std::string bad = (root / "ruim.7z").string();
+	ASSERT_TRUE(DosPrepareContent(bad, cache, out, on_work) == DosContent::Failed);
+	ASSERT_STR_EQ(out, bad);
+
+	// Stopping half way is not a copy.
+	fs::remove_all(cache, ec);
+	ASSERT_TRUE(DosPrepareContent(loose, cache, out, on_work, [] { return true; }) == DosContent::Failed);
+	ASSERT_FALSE(fs::exists(ready));
+	fs::remove_all(root, ec);
 }

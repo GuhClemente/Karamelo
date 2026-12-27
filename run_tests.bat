@@ -21,6 +21,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     /I include ^
     /I tests ^
     /I third_party\libmspack ^
+    /I third_party\libchdr\include ^
     /I third_party\SDL3\include ^
     /D_CRT_SECURE_NO_WARNINGS ^
     /Fobuild\ ^
@@ -41,6 +42,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     src\karamelo_math.cpp ^
     src\netplay_protocol.cpp ^
     src\archive_helper.cpp ^
+    src\dos_content.cpp ^
     src\updater.cpp ^
     src\crash_reporter.cpp ^
     src\telemetry.cpp ^
@@ -60,6 +62,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     src\fsr1.cpp ^
     src\dsu_client.cpp ^
     build\tests\lzxd.obj ^
+    build\unity.obj ^
     build\sdl3\SDL3-static.lib ^
     /link /OUT:build\karamelo_tests.exe /SUBSYSTEM:CONSOLE winhttp.lib ws2_32.lib crypt32.lib shell32.lib user32.lib gdi32.lib dwmapi.lib winmm.lib bcrypt.lib ole32.lib oleaut32.lib imm32.lib setupapi.lib version.lib advapi32.lib
 

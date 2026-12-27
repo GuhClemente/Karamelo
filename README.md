@@ -53,7 +53,7 @@ A tabela abaixo é a mesma lógica usada pelo próprio app para decidir qual cor
 | Commodore 64 | `c64.dll` | VICE | `.d64` `.t64` `.prg` `.crt`, `.zip` `.7z` `.rar` |
 | ZX Spectrum | `spectrum.dll` | Fuse | `.tzx` `.tap` `.z80` `.sna`, `.zip` `.7z` `.rar` |
 | Panasonic 3DO | `3do.dll` | Opera | `.iso` `.cue` `.chd` `.m3u` `.toc`, `.zip` `.7z` `.rar` |
-| MS-DOS | `dosbox_pure.dll` | DOSBox Pure | `.zip` `.7z` `.rar` (pasta do jogo) |
+| MS-DOS | `dosbox_pure.dll` | DOSBox Pure | `.zip` `.7z` `.rar` (pasta do jogo), `.vhd` `.chd` |
 | NEC PC-98 | `pc98.dll` | NP2kai | `.hdi` `.nhd` `.fdi` `.fdd` `.d88` `.chd` `.iso`, `.zip` `.7z` `.rar` |
 | FM Towns / Marty | `fmtowns.dll` | Geartowns | `.iso` `.cue` `.chd` `.d77` `.d88` `.m3u`, `.zip` `.7z` `.rar` |
 | TecToy Zeebo | `zeebo.dll` | Zeebx | `.zip` `.7z` (pacote BREW direto) ou `.mod` (com `.mif`), `.rar` |

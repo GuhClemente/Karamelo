@@ -79,6 +79,7 @@ KARAMELO_SRCS=(
     src/menu.cpp
     src/core_runner.cpp
     src/archive_helper.cpp
+    src/dos_content.cpp
     src/netplay.cpp
     src/retroachievements.cpp
     src/updater.cpp
@@ -140,6 +141,8 @@ g++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     build/linux_obj/karamelo_math.o \
     build/linux_obj/netplay_protocol.o \
     build/linux_obj/archive_helper.o \
+    build/linux_obj/dos_content.o \
+    build/linux_obj/chdr_unity.o \
     build/linux_obj/updater.o \
     build/linux_obj/crash_reporter.o \
     build/linux_obj/telemetry.o \

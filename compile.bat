@@ -115,6 +115,7 @@ cl.exe /nologo /MT /O2 /Oi /Ot /fp:fast /FS /W3 /WX /std:c++20 /EHsc /GR- /guard
     src\menu.cpp ^
     src\core_runner.cpp ^
     src\archive_helper.cpp ^
+    src\dos_content.cpp ^
     src\netplay.cpp ^
     src\retroachievements.cpp ^
     src\updater.cpp ^

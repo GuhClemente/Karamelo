@@ -94,6 +94,7 @@ KARAMELO_SRCS=(
     src/menu.cpp
     src/core_runner.cpp
     src/archive_helper.cpp
+    src/dos_content.cpp
     src/netplay.cpp
     src/retroachievements.cpp
     src/updater.cpp
@@ -161,6 +162,8 @@ clang++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     build/macos_obj/karamelo_math.o \
     build/macos_obj/netplay_protocol.o \
     build/macos_obj/archive_helper.o \
+    build/macos_obj/dos_content.o \
+    build/macos_obj/chdr_unity.o \
     build/macos_obj/updater.o \
     build/macos_obj/crash_reporter.o \
     build/macos_obj/telemetry.o \
