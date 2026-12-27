@@ -3287,7 +3287,7 @@ Contagens quando sair: **39 sistemas, 44 motores** (45 arquivos de core). Os por
 
 - **Solarus (novo sistema)**: jogos de aventura feitos por fãs no motor livre [Solarus](https://www.solarus-games.org), como o *The Legend of Zelda: Mystery of Solarus DX*. Abrem direto pelo menu do Karamelo, como qualquer console, sem o programa do Solarus.
 - **Core próprio**: feito para o Karamelo sobre o motor oficial 2.1.4 (GPL-3.0). Crédito do motor: **Solarus Team**.
-- **Imagem, som e controle** passam pelo Karamelo: filtros CRT, volume e mapeamento do controle funcionam. Jogos com efeitos de vídeo (shaders) também rodam.
+- **Imagem, som e controle** passam pelo Karamelo: filtros CRT, volume e mapeamento do controle funcionam. Jogos com efeitos de vídeo (shaders) também rodam; no macOS eles abrem sem os efeitos.
 - **Tela larga opcional**: nas opções do core, para os jogos que permitem (o Mystery of Solarus DX vai de 320x240 para 400x240).
 - **Mais seguro que abrir o jogo no programa original**: um arquivo `.solarus` é um programa. No Karamelo ele roda preso: não executa comandos, não abre DLLs, não lê nem grava fora da própria pasta de saves, e tem limite de memória. Não escreva "100% seguro".
 - **Limites (diga no guia)**: sem Save State, rewind e netplay, porque o motor não permite. O jogador usa o salvamento do próprio jogo.
