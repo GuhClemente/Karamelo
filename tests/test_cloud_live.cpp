@@ -28,6 +28,7 @@
 #include <vector>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -1258,4 +1259,294 @@ TEST_CASE(WebAdmin_RejectsEmptySessionAndHeaderSpoofing)
     ASSERT_EQ(401, status);
 
     WebAdminStop();
+}
+
+// -----------------------------------------------------------------------------
+// Web panel: folders, uploads, deletions, trusted devices (0.992)
+// -----------------------------------------------------------------------------
+namespace {
+
+int PanelConnect(int port) {
+    int s = (int)socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons((uint16_t)port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(s, (sockaddr*)&addr, sizeof(addr)) != 0) return -1;
+    return s;
+}
+
+void PanelClose(int s) {
+#ifdef _WIN32
+    closesocket(s);
+#else
+    close(s);
+#endif
+}
+
+struct PanelClient {
+    int port = 0;
+    std::string cookie, csrf;
+
+    std::string Send(const std::string& method, const std::string& target, const std::string& body = "",
+                     size_t claimed_length = std::string::npos) {
+        int s = PanelConnect(port);
+        if (s < 0) return "";
+        std::string req = method + " " + target + " HTTP/1.1\r\nHost: 127.0.0.1\r\nUser-Agent: Android Mobile Chrome\r\n";
+        if (!cookie.empty()) req += "Cookie: " + cookie + "\r\n";
+        if (!csrf.empty()) req += "X-CSRF-Token: " + csrf + "\r\n";
+        if (method == "POST")
+            req += "Content-Length: " + std::to_string(claimed_length == std::string::npos ? body.size() : claimed_length) + "\r\n";
+        req += "\r\n" + body;
+        size_t off = 0;
+        while (off < req.size()) {
+            int n = (int)send(s, req.data() + off, (int)(req.size() - off), 0);
+            if (n <= 0) break;
+            off += (size_t)n;
+        }
+        if (claimed_length != std::string::npos) { PanelClose(s); return ""; } // hangs up mid-body
+        std::string resp;
+        char buf[4096];
+        for (int n; (n = (int)recv(s, buf, sizeof(buf), 0)) > 0;) resp.append(buf, (size_t)n);
+        PanelClose(s);
+        return resp;
+    }
+
+    // Keeps the cookie the way a browser would (one is enough for these tests)
+    std::string Login(const std::string& pin, int trust_days) {
+        std::string r = Send("POST", "/api/login", "{\"pin\":\"" + pin + "\",\"trust_days\":" + std::to_string(trust_days) + "}");
+        const std::string name = trust_days ? "karamelo_dev=" : "karamelo_sid=";
+        size_t p = r.find("Set-Cookie: " + name);
+        if (p != std::string::npos) cookie = r.substr(p + 12, r.find(';', p) - p - 12);
+        TakeCsrf(r);
+        return r;
+    }
+    void TakeCsrf(const std::string& r) {
+        size_t p = r.find("\"csrf_token\":\"");
+        if (p != std::string::npos) csrf = r.substr(p + 14, r.find('"', p + 14) - p - 14);
+    }
+};
+
+bool Has(const std::string& text, const char* what) { return text.find(what) != std::string::npos; }
+
+void PutFile(const std::filesystem::path& p, const std::string& text) {
+    std::filesystem::create_directories(p.parent_path());
+    std::ofstream(p, std::ios::binary) << text;
+}
+
+// A throwaway install folder: the panel works on paths relative to the app.
+struct PanelSandbox {
+    std::filesystem::path old = std::filesystem::current_path();
+    // Its own name each time: two builds can run the suite at once.
+    std::filesystem::path dir = std::filesystem::temp_directory_path() /
+        ("karamelo_panel_test_" + std::to_string(std::chrono::system_clock::now().time_since_epoch().count()));
+    PanelSandbox() {
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir / "roms/SNES");
+        std::filesystem::create_directories(dir / "bios");
+        std::filesystem::current_path(dir);
+        WebAdminSetDeviceStorePath("Config/web_devices.json");
+    }
+    ~PanelSandbox() {
+        WebAdminStop();
+        std::filesystem::current_path(old);
+        WebAdminSetDeviceStorePath((dir / "gone.json").string());
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    }
+};
+
+}  // namespace
+
+TEST_CASE(WebAdmin_FoldersAndLaunchPathsStayInside)
+{
+    PanelSandbox box;
+    PutFile("roms/Saturn/Jogos HD (D)/RPG/Jogo.cue", "x");
+    std::string dir;
+    ASSERT_TRUE(WebAdminResolveFolder("Saturn", "Jogos HD (D)/RPG", dir));
+    ASSERT_TRUE(std::filesystem::is_regular_file(std::filesystem::path(dir) / "Jogo.cue"));
+    for (const char* bad : { "..", "a/../..", ".. ", "a\\..\\b", "/etc", "C:", "a//b", "a/" })
+        ASSERT_FALSE(WebAdminResolveFolder("Saturn", bad, dir));
+    ASSERT_FALSE(WebAdminResolveFolder("Windows", "", dir));
+
+    ASSERT_FALSE(WebAdminResolveLaunchPath("roms/Saturn/Jogos HD (D)/RPG/Jogo.cue").empty());
+    ASSERT_STR_EQ(WebAdminResolveLaunchPath("roms/Saturn/Jogos HD (D)"), "");       // a folder is not a game
+    ASSERT_STR_EQ(WebAdminResolveLaunchPath("roms/Saturn/../../Config/x.cue"), "");
+    ASSERT_STR_EQ(WebAdminResolveLaunchPath("Config/karamelo.cfg"), "");
+    ASSERT_STR_EQ(WebAdminResolveLaunchPath("port:OpenMotoRacer"), "port:OpenMotoRacer");
+    ASSERT_STR_EQ(WebAdminResolveLaunchPath("port:../x"), "");
+}
+
+TEST_CASE(WebAdmin_DiscCompanionsLeaveSharedTracksAlone)
+{
+    PanelSandbox box;
+    PutFile("roms/PlayStation/A.cue", "FILE \"A (Track 1).bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\nFILE \"comum.bin\" BINARY\r\nFILE \"..\\\\fora.bin\" BINARY\r\n");
+    PutFile("roms/PlayStation/B.cue", "FILE comum.bin BINARY\n");
+    PutFile("roms/PlayStation/A (Track 1).bin", "1");
+    PutFile("roms/PlayStation/comum.bin", "2");
+    PutFile("roms/fora.bin", "3");
+    auto a = WebAdminDiscCompanions("roms/PlayStation", "A.cue");
+    ASSERT_EQ(a.size(), (size_t)1);
+    ASSERT_STR_EQ(a[0], "A (Track 1).bin");
+    PutFile("roms/Dreamcast/D.gdi", "2\n1 0 4 2352 track01.bin 0\n2 600 0 2352 \"track 02.raw\" 0\n");
+    PutFile("roms/Dreamcast/track01.bin", "1");
+    PutFile("roms/Dreamcast/track 02.raw", "2");
+    ASSERT_EQ(WebAdminDiscCompanions("roms/Dreamcast", "D.gdi").size(), (size_t)2);
+    ASSERT_EQ(WebAdminDiscCompanions("roms/Dreamcast", "track01.bin").size(), (size_t)0);
+}
+
+TEST_CASE(WebAdmin_BiosAuditTellsWrongFilesApart)
+{
+    PanelSandbox box;
+    PutFile("bios/scph5501.bin", std::string(600, 'x'));      // wrong content
+    PutFile("bios/bios.rom", std::string(600, 'x'));          // loose: NP2kai only reads bios/np2kai/
+    PutFile("bios/neogeo.zip", std::string(600, 'x'));        // no checksum published
+    std::map<std::string, std::string> state;
+    for (const auto& i : WebAdminRunBiosAudit("bios")) state[i.filename] = i.state;
+    ASSERT_STR_EQ(state["scph5501.bin"], "different");
+    ASSERT_STR_EQ(state["bios.rom"], "misplaced");
+    ASSERT_STR_EQ(state["neogeo.zip"], "unchecked");
+    ASSERT_STR_EQ(state["pcfx.rom"], "missing");
+    ASSERT_STR_EQ(WebAdminBiosSubdirFor("BIOS.ROM"), "np2kai");
+    ASSERT_STR_EQ(WebAdminBiosSubdirFor("neocd_f.rom"), "neocd");
+    ASSERT_STR_EQ(WebAdminBiosSubdirFor("scph5501.bin"), "");
+}
+
+TEST_CASE(WebAdmin_UploadIsWholeOrNothing)
+{
+    PanelSandbox box;
+    WebAdminRegeneratePin();
+    ASSERT_TRUE(WebAdminStart(18920, true));
+    PanelClient c;
+    c.port = WebAdminGetPort();
+    ASSERT_TRUE(Has(c.Login(WebAdminGetPin(), 0), "200 OK"));
+
+    // Larger than the old 64 MB ceiling
+    const std::string big(70u * 1024 * 1024, 'z');
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=grande.bin", big), "200 OK"));
+    ASSERT_EQ((size_t)std::filesystem::file_size("roms/SNES/grande.bin"), big.size());
+
+    // Same name: refused until asked for
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=grande.bin", "novo"), "\"exists\""));
+    ASSERT_EQ((size_t)std::filesystem::file_size("roms/SNES/grande.bin"), big.size());
+    ASSERT_TRUE(Has(c.Send("GET", "/api/upload/check?system=SNES&filename=grande.bin&size=4"), "\"exists\""));
+
+    // Hangs up halfway while replacing: the old file survives, no leftovers
+    c.Send("POST", "/api/upload?system=SNES&filename=grande.bin&overwrite=1", std::string(1000, 'q'), 5000);
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=n.gdi", "1\n"), "200 OK"));
+    WebAdminStop(); // waits for every connection to finish
+    ASSERT_EQ((size_t)std::filesystem::file_size("roms/SNES/grande.bin"), big.size());
+    size_t files = 0;
+    for (const auto& e : std::filesystem::directory_iterator("roms/SNES")) { (void)e; files++; }
+    ASSERT_EQ(files, (size_t)2);
+
+    ASSERT_TRUE(WebAdminStart(18920, true));
+    c.port = WebAdminGetPort();
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=grande.bin&overwrite=1", "novo"), "200 OK"));
+    ASSERT_EQ((size_t)std::filesystem::file_size("roms/SNES/grande.bin"), (size_t)4);
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=v.exe", "MZ"), "unsupported_type"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=SNES&filename=f.zip", "nao e zip"), "invalid_content"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/upload?system=bios&filename=itf.rom", "k"), "bios/np2kai"));
+    ASSERT_TRUE(std::filesystem::exists("bios/np2kai/itf.rom"));
+}
+
+TEST_CASE(WebAdmin_IdleConnectionDoesNotBlockTheRest)
+{
+    PanelSandbox box;
+    WebAdminRegeneratePin();
+    ASSERT_TRUE(WebAdminStart(18930, true));
+    PanelClient c;
+    c.port = WebAdminGetPort();
+    int idle = PanelConnect(c.port);
+    ASSERT_TRUE(idle >= 0);
+    auto t0 = std::chrono::steady_clock::now();
+    ASSERT_TRUE(Has(c.Send("GET", "/"), "200 OK"));
+    ASSERT_TRUE(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
+    t0 = std::chrono::steady_clock::now();
+    WebAdminStop(); // with someone still connected
+    ASSERT_TRUE(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(3));
+    PanelClose(idle);
+}
+
+TEST_CASE(WebAdmin_TrustedDeviceSkipsPinButNotForDeleting)
+{
+    PanelSandbox box;
+    PutFile("roms/SNES/a.cue", "FILE \"a.bin\" BINARY\n");
+    PutFile("roms/SNES/a.bin", "1");
+    PutFile("roms/SNES/b.sfc", "1");
+    WebAdminRegeneratePin();
+    ASSERT_TRUE(WebAdminStart(18940, true));
+    PanelClient c;
+    c.port = WebAdminGetPort();
+    ASSERT_TRUE(Has(c.Login(WebAdminGetPin(), 30), "\"trusted\":true"));
+    ASSERT_EQ(WebAdminGetTrustedDevices().size(), (size_t)1);
+    ASSERT_STR_EQ(WebAdminGetTrustedDevices()[0].name, "Celular Android (Chrome)");
+
+    // The PIN was just typed: deleting works, tracks included
+    ASSERT_TRUE(Has(c.Send("POST", "/api/roms/delete", "{\"system\":\"SNES\",\"filename\":\"a.cue\",\"companions\":true}"), "\"deleted\":2"));
+    ASSERT_FALSE(std::filesystem::exists("roms/SNES/a.bin"));
+
+    // The key itself is never written down
+    std::ifstream in("Config/web_devices.json");
+    std::string saved((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const std::string key = c.cookie.substr(c.cookie.find('.') + 1);
+    ASSERT_EQ(key.size(), (size_t)64);
+    ASSERT_FALSE(Has(saved, key.c_str()));
+
+    // Karamelo closed and opened: new PIN, list read back from disk
+    WebAdminStop();
+    WebAdminSetDeviceStorePath("Config/web_devices.json");
+    WebAdminRegeneratePin();
+    ASSERT_TRUE(WebAdminStart(18940, true));
+    c.port = WebAdminGetPort();
+    std::string st = c.Send("GET", "/api/status");
+    ASSERT_TRUE(Has(st, "200 OK"));
+    c.TakeCsrf(st);
+    const std::string del = "{\"system\":\"SNES\",\"filename\":\"b.sfc\"}";
+    ASSERT_TRUE(Has(c.Send("POST", "/api/roms/delete", del), "pin_required"));
+    ASSERT_TRUE(std::filesystem::exists("roms/SNES/b.sfc"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/confirm-pin", "{\"pin\":\"0000\"}"), "invalid_pin"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/confirm-pin", std::string("{\"pin\":\"") + WebAdminGetPin() + "\"}"), "200 OK"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/roms/delete", del), "\"deleted\":1"));
+
+    // The device id alone, a wrong key, or the id passed off as a session: refused
+    PanelClient thief;
+    thief.port = c.port;
+    const std::string id = WebAdminGetTrustedDevices()[0].id;
+    for (const std::string& ck : { "karamelo_dev=" + id, "karamelo_dev=" + id + "." + std::string(64, '0'),
+                                   "karamelo_sid=" + id, "xkaramelo_dev=" + c.cookie.substr(13) }) {
+        thief.cookie = ck;
+        ASSERT_TRUE(Has(thief.Send("GET", "/api/status"), "401"));
+    }
+
+    // Removed in the menu: out at once
+    WebAdminForgetDevice(id);
+    ASSERT_TRUE(Has(c.Send("GET", "/api/status"), "401"));
+
+    // "Sair" ends the trust too
+    c.cookie.clear(); c.csrf.clear();
+    ASSERT_TRUE(Has(c.Login(WebAdminGetPin(), 7), "\"trusted\":true"));
+    ASSERT_TRUE(Has(c.Send("POST", "/api/logout", "{}"), "200 OK"));
+    ASSERT_EQ(WebAdminGetTrustedDevices().size(), (size_t)0);
+
+    // Trust period over
+    PutFile("Config/web_devices.json", "{\"devices\":[{\"id\":\"0123456789abcdef\",\"key_sha256\":\"" + std::string(64, 'a') +
+            "\",\"name\":\"x\",\"days\":1,\"last_used\":1000}]}");
+    WebAdminSetDeviceStorePath("Config/web_devices.json");
+    ASSERT_EQ(WebAdminGetTrustedDevices().size(), (size_t)0);
+}
+
+TEST_CASE(WebAdmin_LockoutSaysHowLong)
+{
+    PanelSandbox box;
+    WebAdminRegeneratePin();
+    ASSERT_TRUE(WebAdminStart(18950, true));
+    PanelClient c;
+    c.port = WebAdminGetPort();
+    ASSERT_TRUE(Has(c.Login("0000", 0), "\"attempts_left\":4"));
+    // A right PIN clears the count, so later tests are not locked out
+    ASSERT_TRUE(Has(c.Login(WebAdminGetPin(), 0), "200 OK"));
+    ASSERT_TRUE(Has(c.Login("0000", 0), "\"attempts_left\":4"));
+    ASSERT_TRUE(Has(c.Login(WebAdminGetPin(), 0), "200 OK"));
 }

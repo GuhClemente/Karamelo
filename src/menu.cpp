@@ -2424,10 +2424,65 @@ void PopulateManageSystems() {
   OsdSetSize((int)items.size());
 }
 
+// Pages inside the Web Admin screen: 0 main, 1 trusted devices, 2 what to do
+// with the trusted devices when a new PIN is generated.
+static int s_web_admin_page = 0;
+static std::vector<std::string> s_web_device_ids; // same order as the rows
+static constexpr int kActionWebDeviceBase = 7100;
+
+static std::string DaysAgoText(int64_t when_utc) {
+  const int64_t days = ((int64_t)time(NULL) - when_utc) / 86400;
+  if (days <= 0) return Tr("hoje", "today");
+  if (days == 1) return Tr("ontem", "yesterday");
+  return std::to_string(days) + Tr(" dias", " days");
+}
+
+static void PopulateWebAdminDevices() {
+  items.clear();
+  current_title = Tr("Confiaveis", "Trusted");
+  OsdSetSize(12);
+  s_web_device_ids.clear();
+
+  // Name on the left, last use on the right; choosing a row removes it.
+  for (const auto &d : WebAdminGetTrustedDevices()) {
+    // "PC Windows (Chrome)" does not fit next to the date: "Windows Chrome".
+    std::string name = d.name.rfind("PC ", 0) == 0 ? d.name.substr(3) : d.name;
+    name.erase(std::remove_if(name.begin(), name.end(),
+                              [](char c) { return c == '(' || c == ')'; }), name.end());
+    items.push_back({name, DaysAgoText(d.last_used_utc), false, true,
+                     kActionWebDeviceBase + (int)s_web_device_ids.size()});
+    s_web_device_ids.push_back(d.id);
+  }
+  if (s_web_device_ids.empty()) {
+    items.push_back({Tr("Nenhum aparelho", "No devices"), "", false, false, 0});
+  } else {
+    items.push_back({" ", "", false, false, 0});
+    items.push_back({Tr("OK remove o aparelho", "OK removes the device"), "", false, false, 0});
+    items.push_back({Tr("Remover Todos", "Remove All"), ">", false, true, 914});
+  }
+  items.push_back({" ", "", false, false, 0});
+  items.push_back({Tr("Voltar", "Back"), "<", false, true, 999});
+  SelectByAction(999, 0);
+  scroll_top = 0;
+}
+
+static void PopulateWebAdminNewPin() {
+  items.clear();
+  current_title = Tr("Gerar Novo PIN", "Regenerate PIN");
+  OsdSetSize(8);
+  items.push_back({Tr("Manter confiaveis", "Keep trusted devices"), ">", false, true, 915});
+  items.push_back({Tr("Desconectar todos", "Disconnect everyone"), ">", false, true, 916});
+  items.push_back({" ", "", false, false, 0});
+  items.push_back({Tr("Voltar", "Back"), "<", false, true, 999});
+  SelectByAction(915, 0);
+  scroll_top = 0;
+}
+
 void PopulateWebAdminSettings() {
+  s_web_admin_page = 0;
   items.clear();
   current_title = "Web Admin Wi-Fi";
-  OsdSetSize(10);
+  OsdSetSize(11);
 
   bool running = WebAdminIsRunning();
   items.push_back({Tr("Servidor", "Server"), running ? Tr("Ativo (LAN)", "Active (LAN)") : Tr("Desligado", "Stopped"), false, true, 910});
@@ -2437,6 +2492,8 @@ void PopulateWebAdminSettings() {
   items.push_back({Tr("PIN de Acesso", "Access PIN"), WebAdminGetPin(), false, false, 0});
   items.push_back({" ", "", false, false, 0});
   items.push_back({Tr("Gerar Novo PIN", "Regenerate PIN"), ">", false, true, 911});
+  items.push_back({Tr("Aparelhos Confiaveis", "Trusted Devices"),
+                   std::to_string(WebAdminGetTrustedDevices().size()), false, true, 913});
   items.push_back({" ", "", false, false, 0});
   items.push_back({Tr("Voltar", "Back"), "<", false, true, 999});
 
@@ -4420,7 +4477,12 @@ void MenuInit() {
   };
   web_hooks.launch_game = [](const std::string& p) {
     MenuEnqueueTask([p]() {
-      MenuLaunchGamePath(p);
+      if (p.rfind("port:", 0) == 0) {
+        MenuAddRecent(p);
+        PortLaunch(p.substr(5));
+      } else {
+        MenuLaunchGamePath(p);
+      }
     });
     return true;
   };
@@ -4463,6 +4525,12 @@ void MenuInit() {
     });
   };
   web_hooks.get_recents = MenuGetRecent;
+  web_hooks.get_installed_ports = []() {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto &p : PortGetAvailableList())
+      if (p.is_installed) out.push_back({p.id, p.name});
+    return out;
+  };
 
   web_hooks.get_aspect = MenuGetAspectMode;
   web_hooks.set_aspect = [](int a) {
@@ -5006,6 +5074,10 @@ static void MenuGoBack() {
     current_state = STATE_SETTINGS;
     PopulateSettings();
     SelectByAction(217, 7);
+  } else if (current_state == STATE_WEB_ADMIN && s_web_admin_page != 0) {
+    const int came_from = s_web_admin_page == 1 ? 913 : 911;
+    PopulateWebAdminSettings();
+    SelectByAction(came_from, 0);
   } else if (current_state == STATE_WEB_ADMIN) {
     current_state = STATE_SETTINGS;
     PopulateSettings();
@@ -6192,9 +6264,29 @@ static void MenuProcessKeyImpl(MenuKey key) {
         PopulateWebAdminSettings();
         SelectByAction(910, 0);
       } else if (item.action_id == 911) {
+        if (WebAdminGetTrustedDevices().empty()) {
+          WebAdminRegeneratePin();
+          PopulateWebAdminSettings();
+          SelectByAction(911, 4);
+        } else {
+          s_web_admin_page = 2;
+          PopulateWebAdminNewPin();
+        }
+      } else if (item.action_id == 915 || item.action_id == 916) {
+        if (item.action_id == 916) WebAdminForgetAllDevices();
         WebAdminRegeneratePin();
         PopulateWebAdminSettings();
         SelectByAction(911, 4);
+      } else if (item.action_id == 913) {
+        s_web_admin_page = 1;
+        PopulateWebAdminDevices();
+      } else if (item.action_id == 914) {
+        WebAdminForgetAllDevices();
+        PopulateWebAdminDevices();
+      } else if (item.action_id >= kActionWebDeviceBase &&
+                 item.action_id < kActionWebDeviceBase + (int)s_web_device_ids.size()) {
+        WebAdminForgetDevice(s_web_device_ids[item.action_id - kActionWebDeviceBase]);
+        PopulateWebAdminDevices();
       } else if (item.action_id == 912) {
         WebAdminOpenInBrowser();
         PopulateWebAdminSettings();

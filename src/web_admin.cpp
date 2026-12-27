@@ -43,6 +43,8 @@
 #include <sstream>
 #include <algorithm>
 #include <atomic>
+#include <list>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <map>
@@ -174,7 +176,14 @@ bool WebAdminIsAllowedUploadExtension(const std::string& filename)
 		".cso", ".zip", ".7z", ".rar", ".pce", ".rom", ".img", ".col", ".lnx",
 		".j64", ".jag", ".ws", ".wsc", ".ngp", ".ngc", ".mx1", ".mx2", ".dsk",
 		".adf", ".d64", ".prg", ".tap", ".tzx", ".z80", ".sna", ".hdi", ".fdi",
-		".d88", ".mec", ".nvm", ".mod", ".mif", ".sf2", ".ttf", ".bmp", ".wav"
+		".d88", ".mec", ".nvm", ".mod", ".mif", ".sf2", ".ttf", ".bmp", ".wav",
+		// Everything the game list shows can also be sent, except programs and
+		// scripts (.exe/.bat/.com/.cmd).
+		".gdi", ".cdi", ".m3u", ".toc", ".ccd", ".sub", ".mds", ".mdf", ".sbi", ".raw",
+		".wbfs", ".cia", ".sg", ".sgx", ".neo", ".cas", ".hdf", ".lha", ".t64", ".crt",
+		".a26", ".a52", ".a78", ".fdd", ".88d", ".d98", ".98d", ".2hd", ".tfd", ".nfd",
+		".dup", ".nhd", ".thd", ".hdm", ".xdf", ".hdd", ".d77",
+		".h0", ".h1", ".h2", ".h3", ".h4", ".h5", ".h6", ".pcfx", ".pak", ".bor", ".dosz"
 	};
 
 	for (const char* a : kAllowedExts)
@@ -220,6 +229,101 @@ bool WebAdminValidateMagicAndContent(const std::string& filename, const uint8_t*
 	}
 
 	return true;
+}
+
+// MD5 (RFC 1321). Only identifies known BIOS dumps, which are published by MD5.
+static std::string Md5OfFile(const fs::path& path)
+{
+	static const uint32_t K[64] = {
+		0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
+		0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,
+		0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,
+		0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,
+		0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,
+		0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,
+		0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,
+		0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391 };
+	static const int R[16] = { 7,12,17,22, 5,9,14,20, 4,11,16,23, 6,10,15,21 };
+
+	std::ifstream in(path, std::ios::binary);
+	if (!in) return "";
+	std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	const uint64_t bits = (uint64_t)data.size() * 8;
+	data.push_back((char)0x80);
+	while (data.size() % 64 != 56) data.push_back(0);
+	for (int i = 0; i < 8; ++i) data.push_back((char)((bits >> (8 * i)) & 0xFF));
+
+	uint32_t h[4] = { 0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476 };
+	for (size_t off = 0; off < data.size(); off += 64)
+	{
+		uint32_t w[16];
+		for (int i = 0; i < 16; ++i)
+		{
+			const uint8_t* p = (const uint8_t*)data.data() + off + i * 4;
+			w[i] = (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+		}
+		uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
+		for (int i = 0; i < 64; ++i)
+		{
+			uint32_t f; int g;
+			if (i < 16)      { f = (b & c) | (~b & d); g = i; }
+			else if (i < 32) { f = (d & b) | (~d & c); g = (5 * i + 1) % 16; }
+			else if (i < 48) { f = b ^ c ^ d;          g = (3 * i + 5) % 16; }
+			else             { f = c ^ (b | ~d);       g = (7 * i) % 16; }
+			uint32_t x = a + f + K[i] + w[g];
+			int r = R[(i / 16) * 4 + i % 4];
+			a = d; d = c; c = b;
+			b = b + ((x << r) | (x >> (32 - r)));
+		}
+		h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+	}
+	char out[33];
+	for (int i = 0; i < 16; ++i)
+		snprintf(out + i * 2, 3, "%02x", (unsigned)((h[i / 4] >> (8 * (i % 4))) & 0xFF));
+	return out;
+}
+
+// The audit runs every time the tab opens; unchanged files are not read again.
+static std::string CachedMd5(const fs::path& path, uint64_t size)
+{
+	struct Entry { uint64_t size; fs::file_time_type mtime; std::string md5; };
+	static std::mutex mtx;
+	static std::map<std::string, Entry> cache;
+	std::error_code ec;
+	const fs::file_time_type mtime = fs::last_write_time(path, ec);
+	const std::string key = fs::absolute(path, ec).string();
+	std::lock_guard<std::mutex> lk(mtx);
+	auto it = cache.find(key);
+	if (it != cache.end() && it->second.size == size && it->second.mtime == mtime)
+		return it->second.md5;
+	std::string md5 = Md5OfFile(path);
+	cache[key] = { size, mtime, md5 };
+	return md5;
+}
+
+static std::string LowerAscii(std::string s)
+{
+	for (char& c : s)
+		if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+	return s;
+}
+
+// Cores that only look inside their own subfolder of bios/ (see
+// packaging/bios-guide/BIOS_NECESSARIOS.txt). Empty = the bios/ root.
+std::string WebAdminBiosSubdirFor(const std::string& filename)
+{
+	const std::string fn = LowerAscii(filename);
+	static const char* const kNp2[] = {
+		"font.bmp", "font.rom", "bios.rom", "bios9821.rom", "itf.rom", "sound.rom", "ide.rom",
+		"sasi.rom", "scsi.rom", "pci.rom", "d8000.rom" };
+	for (const char* n : kNp2) if (fn == n) return "np2kai";
+	if (fn.rfind("2608_", 0) == 0) return "np2kai";
+	static const char* const kNeoCd[] = { "uni-bioscd.rom", "ng-lo.rom", "neodebug.bin", "neocd.bin", "neocdz.bin" };
+	for (const char* n : kNeoCd) if (fn == n) return "neocd";
+	if (fn.rfind("neocd_", 0) == 0) return "neocd";
+	if (fn.rfind("fmt_", 0) == 0) return "geartowns";
+	if (fn == "dc_boot.bin" || fn == "dc_flash.bin") return "dc";
+	return "";
 }
 
 std::vector<BiosAuditItem> WebAdminRunBiosAudit(const std::string& bios_root_dir)
@@ -275,27 +379,47 @@ std::vector<BiosAuditItem> WebAdminRunBiosAudit(const std::string& bios_root_dir
 
 	for (auto& item : items)
 	{
-		fs::path candidate = item.subdir.empty()
+		const fs::path right = item.subdir.empty()
 			? (root / item.filename)
 			: (root / item.subdir / item.filename);
 
-		if (!fs::exists(candidate, ec) && !item.subdir.empty())
-		{
-			// Also check flat root fallback (e.g. dc_boot.bin directly in bios/)
-			fs::path flat = root / item.filename;
-			if (fs::exists(flat, ec)) candidate = flat;
-		}
+		// Ignores 131-byte Git LFS pointer stubs
+		auto real_size = [](const fs::path& p) -> uint64_t {
+			std::error_code e;
+			if (!fs::is_regular_file(p, e)) return 0;
+			const uint64_t sz = (uint64_t)fs::file_size(p, e);
+			return (e || sz <= 256) ? 0 : sz;
+		};
 
-		if (fs::exists(candidate, ec) && fs::is_regular_file(candidate, ec))
+		uint64_t sz = real_size(right);
+		if (sz == 0)
 		{
-			uint64_t sz = (uint64_t)fs::file_size(candidate, ec);
-			// Ignore 131-byte Git LFS pointer stubs
-			if (!ec && sz > 256)
+			// Loose in bios/ while the core only reads its subfolder: the file is
+			// there, but the game still says the BIOS is missing.
+			if (!item.subdir.empty() && (sz = real_size(root / item.filename)) != 0)
 			{
-				item.present = true;
+				item.state = "misplaced";
 				item.size_bytes = sz;
 			}
+			continue;
 		}
+
+		item.present = true;
+		item.size_bytes = sz;
+		if (item.expected_md5.empty())
+		{
+			item.state = "unchecked";
+			continue;
+		}
+		std::string md5 = CachedMd5(right, sz);
+		bool match = (md5 == item.expected_md5);
+		// Other known good dumps, from the same guide
+		if (item.filename == "syscard3.pce" && md5 == "ff1a674273fe3540ccef576376407d1d") match = true; // same, with a 512-byte header
+		if (item.filename == "bios_CD_U.bin" && md5 == "854b9150240a198070150e4566ae1290") match = true;
+		if (item.filename == "MSX.ROM" && md5 == "aa95aea2563cd5ec0a0919b44cc17d47") match = true;
+		if (item.filename == "FMT_SYS.ROM" && md5 == "3a4f31cbf48737db6f2df8ef036ab7d4") match = true;
+		if (item.filename == "bios.rom" && md5 == "a4fc2355403063f9cfb403f56b50eec3") match = true;
+		item.state = match ? "ok" : "different";
 	}
 
 	return items;
@@ -316,6 +440,7 @@ std::string WebAdminBuildBiosAuditJson(const std::string& bios_root_dir)
 		    << "\"subdir\":" << JsonQuote(it.subdir) << ","
 		    << "\"required\":" << (it.required ? "true" : "false") << ","
 		    << "\"present\":" << (it.present ? "true" : "false") << ","
+		    << "\"state\":" << JsonQuote(it.state) << ","
 		    << "\"size_bytes\":" << (int64_t)it.size_bytes
 		    << "}" << (i + 1 < items.size() ? "," : "");
 	}
@@ -332,6 +457,8 @@ struct WebSession
 	std::string session_id;
 	std::string csrf_token;
 	int64_t     expires_utc = 0;
+	bool        via_device = false;      // came in through a trusted device, no PIN typed
+	int64_t     pin_verified_utc = 0;
 };
 
 static std::mutex              g_web_mutex;
@@ -341,6 +468,7 @@ static std::thread             g_web_thread;
 static std::string             g_web_pin = "0000";
 static std::string             g_web_url = "http://127.0.0.1:8080";
 static std::map<std::string, WebSession> g_sessions;
+static std::map<std::string, WebSession> g_device_sessions; // key: trusted device id
 static int                     g_failed_login_count = 0;
 static int64_t                 g_lockout_until_utc = 0;
 static int                     g_lockout_rounds = 0;
@@ -370,6 +498,156 @@ void WebAdminRegeneratePin()
 	std::lock_guard<std::mutex> lk(g_web_mutex);
 	g_web_pin = buf;
 	g_sessions.clear();
+	g_device_sessions.clear(); // trusted devices stay trusted; they only get a new session
+}
+
+// -------------------------------------------------------------
+// Trusted devices ("confiar neste aparelho")
+//
+// The browser keeps a random 256-bit key in an HttpOnly cookie. This side keeps
+// only its SHA-256, so a copy of the file does not open the panel.
+// -------------------------------------------------------------
+struct TrustedDevice
+{
+	std::string id;
+	std::string key_hash;
+	std::string name;
+	int         days = 30;
+	int64_t     last_used_utc = 0;
+};
+
+static std::vector<TrustedDevice> g_devices;     // under g_web_mutex
+static bool        g_devices_loaded = false;
+static std::string g_devices_path = "Config/web_devices.json";
+static constexpr size_t kMaxTrustedDevices = 32;
+
+static bool IsHex(const std::string& s, size_t len)
+{
+	return s.size() == len && s.find_first_not_of("0123456789abcdef") == std::string::npos;
+}
+
+static bool DeviceExpired(const TrustedDevice& d, int64_t now)
+{
+	return now > d.last_used_utc + (int64_t)d.days * 86400;
+}
+
+static void LoadDevicesLocked()
+{
+	if (g_devices_loaded) return;
+	g_devices_loaded = true;
+	g_devices.clear();
+	std::ifstream in(g_devices_path, std::ios::binary);
+	if (!in) return;
+	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+	JsonValue root;
+	std::string err;
+	if (!JsonParse(text, root, err)) return;
+	const JsonValue* list = root.Find("devices");
+	if (!list || list->type != JsonValue::Array) return;
+	const int64_t now = (int64_t)time(NULL);
+	for (const JsonValue& v : list->items)
+	{
+		const JsonValue* id = v.Find("id");
+		const JsonValue* hash = v.Find("key_sha256");
+		const JsonValue* name = v.Find("name");
+		const JsonValue* days = v.Find("days");
+		const JsonValue* used = v.Find("last_used");
+		if (!id || !hash || !days || !used || days->type != JsonValue::Number || used->type != JsonValue::Number) continue;
+		if (!IsHex(id->str, 16) || !IsHex(hash->str, 64)) continue;
+		if (!(days->number >= 1 && days->number <= 90) || !(used->number >= 0 && used->number < 1e12)) continue;
+		TrustedDevice d;
+		d.id = id->str;
+		d.key_hash = hash->str;
+		d.name = name ? name->str : "";
+		d.days = (int)days->number;
+		d.last_used_utc = std::min<int64_t>((int64_t)used->number, now);
+		if (!DeviceExpired(d, now) && g_devices.size() < kMaxTrustedDevices)
+			g_devices.push_back(d);
+	}
+}
+
+static bool SaveDevicesLocked()
+{
+	std::ostringstream ss;
+	ss << "{\"devices\":[";
+	for (size_t i = 0; i < g_devices.size(); ++i)
+	{
+		const TrustedDevice& d = g_devices[i];
+		ss << (i ? ",\n" : "\n")
+		   << "{\"id\":" << JsonQuote(d.id) << ",\"key_sha256\":" << JsonQuote(d.key_hash)
+		   << ",\"name\":" << JsonQuote(d.name) << ",\"days\":" << d.days
+		   << ",\"last_used\":" << d.last_used_utc << "}";
+	}
+	ss << "\n]}\n";
+	std::error_code ec;
+	const fs::path path(g_devices_path);
+	if (path.has_parent_path()) fs::create_directories(path.parent_path(), ec);
+	const fs::path tmp(g_devices_path + ".tmp");
+	{
+		std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+		out << ss.str();
+		out.flush();
+		if (!out) return false;
+	}
+	fs::rename(tmp, path, ec);
+	return !ec;
+}
+
+void WebAdminSetDeviceStorePath(const std::string& path)
+{
+	std::lock_guard<std::mutex> lk(g_web_mutex);
+	g_devices_path = path;
+	g_devices_loaded = false;
+	g_devices.clear();
+	g_device_sessions.clear();
+}
+
+std::vector<WebTrustedDeviceInfo> WebAdminGetTrustedDevices()
+{
+	std::lock_guard<std::mutex> lk(g_web_mutex);
+	LoadDevicesLocked();
+	const int64_t now = (int64_t)time(NULL);
+	std::vector<WebTrustedDeviceInfo> out;
+	for (const auto& d : g_devices)
+		if (!DeviceExpired(d, now)) out.push_back({ d.id, d.name, d.days, d.last_used_utc });
+	return out;
+}
+
+static void ForgetDeviceLocked(const std::string& id)
+{
+	g_device_sessions.erase(id);
+	auto it = std::remove_if(g_devices.begin(), g_devices.end(), [&](const TrustedDevice& d) { return d.id == id; });
+	if (it == g_devices.end()) return;
+	g_devices.erase(it, g_devices.end());
+	SaveDevicesLocked();
+}
+
+void WebAdminForgetDevice(const std::string& id)
+{
+	std::lock_guard<std::mutex> lk(g_web_mutex);
+	LoadDevicesLocked();
+	ForgetDeviceLocked(id);
+}
+
+void WebAdminForgetAllDevices()
+{
+	std::lock_guard<std::mutex> lk(g_web_mutex);
+	g_devices_loaded = true;
+	g_devices.clear();
+	g_device_sessions.clear();
+	SaveDevicesLocked();
+}
+
+// "Celular Android (Chrome)": enough to tell the devices apart in the list.
+static std::string DeviceNameFromUserAgent(const std::string& ua)
+{
+	auto has = [&](const char* s) { return ua.find(s) != std::string::npos; };
+	std::string dev = has("iPhone") ? "iPhone" : has("iPad") ? "iPad"
+		: has("Android") ? (has("Mobile") ? "Celular Android" : "Android")
+		: has("Windows") ? "PC Windows" : has("Macintosh") ? "Mac" : has("Linux") ? "PC Linux" : "Aparelho";
+	const char* br = has("Edg") ? "Edge" : has("OPR/") ? "Opera" : has("Firefox") || has("FxiOS") ? "Firefox"
+		: has("Chrome") || has("CriOS") ? "Chrome" : has("Safari") ? "Safari" : "";
+	return br[0] ? dev + " (" + br + ")" : dev;
 }
 
 static WebAdminHooks g_hooks;
@@ -483,55 +761,207 @@ static std::string WebAdminBuildSystemsVisibilityJson()
 	return ss.str();
 }
 
-static std::string WebAdminBuildRomsJson(const std::string& sys_id)
+// One folder or file name coming from the browser. Every name is checked on its
+// own, so a path built from them cannot climb out of the system's folder. Links
+// the player made (a "Jogos HD (D)" pointing at another drive) are followed on
+// purpose: that is where the games are.
+static bool IsSafePathComponent(const std::string& c)
 {
-	if (!WebAdminIsAllowedTargetSystem(sys_id))
+	if (c.empty() || c.size() > 255) return false;
+	// Windows drops trailing dots and spaces, which could turn ".. " into ".."
+	if (c.back() == '.' || c.back() == ' ') return false;
+	for (unsigned char ch : c)
+		if (ch < 0x20 || ch == '/' || ch == '\\' || ch == ':') return false;
+	return true;
+}
+
+static bool SplitSafePath(const std::string& rel, std::vector<std::string>& out)
+{
+	out.clear();
+	if (rel.empty()) return true;
+	size_t pos = 0;
+	for (;;)
+	{
+		size_t end = rel.find('/', pos);
+		std::string part = rel.substr(pos, end == std::string::npos ? std::string::npos : end - pos);
+		if (!IsSafePathComponent(part) || out.size() >= 16) return false;
+		out.push_back(part);
+		if (end == std::string::npos) return true;
+		pos = end + 1;
+	}
+}
+
+// Folder of a system plus a subfolder inside it ("Jogos HD (D)/RPG").
+bool WebAdminResolveFolder(const std::string& system_dir, const std::string& rel, std::string& out)
+{
+	std::vector<std::string> parts;
+	if (!WebAdminIsAllowedTargetSystem(system_dir) || !SplitSafePath(rel, parts)) return false;
+	fs::path dir = (system_dir.rfind("bios", 0) == 0) ? fs::path(system_dir) : ResolveSystemRomDir(system_dir);
+	for (const auto& p : parts) dir /= p;
+	out = dir.string();
+	return true;
+}
+
+static bool IsPortsSystem(const std::string& sys) { return sys == "Ports" || sys == "ports"; }
+
+static std::string WebAdminBuildRomsJson(const std::string& sys_id, const std::string& rel)
+{
+	std::string dir_str;
+	if (!WebAdminResolveFolder(sys_id, rel, dir_str))
 		return "{\"error\":\"invalid_system\",\"roms\":[]}";
 
-	fs::path dir = ResolveSystemRomDir(sys_id);
-	std::error_code ec;
-
+	const fs::path dir(dir_str);
 	struct RomInfo {
 		std::string name;
-		uint64_t size_bytes;
+		std::string path;
+		uint64_t    size_bytes = 0;
+		bool        is_dir = false;
 	};
 	std::vector<RomInfo> list;
 
-	bool is_ports = (sys_id == "Ports" || sys_id == "ports");
-	if (fs::is_directory(dir, ec))
+	const bool is_ports = IsPortsSystem(sys_id);
+	if (is_ports && g_hooks.get_installed_ports)
 	{
-		for (const auto& entry : fs::directory_iterator(dir, ec))
+		// A port is opened by its id, not by the files in its folder
+		for (const auto& p : g_hooks.get_installed_ports())
+			list.push_back({ p.second, "port:" + p.first, 0, false });
+	}
+	else
+	{
+		std::error_code ec;
+		for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
 		{
-			if (ec) break;
-			if (IsValidRomEntry(entry, is_ports))
+			try
 			{
-				std::string fn = entry.path().filename().string();
-				uint64_t sz = 0;
-				if (entry.is_regular_file(ec)) sz = (uint64_t)entry.file_size(ec);
-				list.push_back({ fn, sz });
+				if (!IsValidRomEntry(*it, is_ports)) continue;
+				RomInfo r;
+				std::error_code e;
+				r.name = it->path().filename().string();
+				r.path = (dir / r.name).generic_string();
+				r.is_dir = it->is_directory(e);
+				if (!r.is_dir) r.size_bytes = (uint64_t)it->file_size(e);
+				if (e) r.size_bytes = 0;
+				list.push_back(r);
 			}
+			catch (...) {} // one unreadable name must not hide the whole folder
 		}
 	}
 
 	std::sort(list.begin(), list.end(), [](const RomInfo& a, const RomInfo& b) {
-		return a.name < b.name;
+		return a.is_dir != b.is_dir ? a.is_dir : a.name < b.name;
 	});
 
 	std::ostringstream ss;
-	ss << "{\"system\":" << JsonQuote(sys_id) << ",\"roms\":[";
+	ss << "{\"system\":" << JsonQuote(sys_id) << ",\"folder\":" << JsonQuote(rel)
+	   << ",\"ports\":" << (is_ports ? "true" : "false") << ",\"roms\":[";
 	bool first = true;
 	for (const auto& r : list)
 	{
 		if (!first) ss << ",";
 		first = false;
 		ss << "{\"name\":" << JsonQuote(r.name)
+		   << ",\"dir\":" << (r.is_dir ? "true" : "false")
 		   << ",\"size_bytes\":" << r.size_bytes
-		   << ",\"size_str\":" << JsonQuote(FormatBytes(r.size_bytes))
-		   << ",\"path\":" << JsonQuote((dir / r.name).generic_string())
+		   << ",\"size_str\":" << JsonQuote(r.is_dir || is_ports ? "" : FormatBytes(r.size_bytes))
+		   << ",\"path\":" << JsonQuote(r.path)
 		   << "}";
 	}
 	ss << "]}";
 	return ss.str();
+}
+
+// Track files a disc sheet (.cue/.gdi/.toc/.ccd) points at, in its own folder.
+static std::vector<std::string> SheetTracks(const fs::path& sheet)
+{
+	std::vector<std::string> out;
+	std::string ext = LowerAscii(sheet.extension().string());
+	std::error_code ec;
+	auto add = [&](const std::string& name) {
+		std::error_code e;
+		if (!IsSafePathComponent(name) || name == sheet.filename().string()) return;
+		if (!fs::is_regular_file(sheet.parent_path() / name, e)) return;
+		if (std::find(out.begin(), out.end(), name) == out.end()) out.push_back(name);
+	};
+	if (ext == ".ccd")
+	{
+		add(sheet.stem().string() + ".img");
+		add(sheet.stem().string() + ".sub");
+		return out;
+	}
+	if (ext != ".cue" && ext != ".gdi" && ext != ".toc") return out;
+	if (fs::file_size(sheet, ec) > 1024 * 1024 || ec) return out;
+	std::ifstream in(sheet, std::ios::binary);
+	std::string line;
+	while (std::getline(in, line))
+	{
+		size_t q1 = line.find('"');
+		size_t q2 = q1 == std::string::npos ? q1 : line.find('"', q1 + 1);
+		if (ext == ".gdi")
+		{
+			// "1 0 4 2352 track01.bin 0"
+			if (q2 != std::string::npos) { add(line.substr(q1 + 1, q2 - q1 - 1)); continue; }
+			std::istringstream is(line);
+			std::string tok[5];
+			if (is >> tok[0] >> tok[1] >> tok[2] >> tok[3] >> tok[4]) add(tok[4]);
+			continue;
+		}
+		if (line.find("FILE") == std::string::npos) continue;
+		if (q2 != std::string::npos) { add(line.substr(q1 + 1, q2 - q1 - 1)); continue; }
+		std::istringstream is(line);
+		std::string kw, name;
+		if (is >> kw >> name && kw == "FILE") add(name);
+	}
+	return out;
+}
+
+// What else goes away with a disc sheet: its tracks, unless another sheet in the
+// same folder still uses them.
+std::vector<std::string> WebAdminDiscCompanions(const std::string& dir, const std::string& filename)
+{
+	std::vector<std::string> tracks = SheetTracks(fs::path(dir) / filename);
+	if (tracks.empty()) return tracks;
+	std::error_code ec;
+	for (fs::directory_iterator it(fs::path(dir), ec), end; !ec && it != end; it.increment(ec))
+	{
+		try
+		{
+			std::string fn = it->path().filename().string();
+			if (fn == filename) continue;
+			for (const std::string& used : SheetTracks(it->path()))
+				tracks.erase(std::remove(tracks.begin(), tracks.end(), used), tracks.end());
+		}
+		catch (...) {}
+	}
+	return tracks;
+}
+
+// The game a launch request points at, written the way the menu writes it, or ""
+// when it is not something the panel may open.
+std::string WebAdminResolveLaunchPath(const std::string& param)
+{
+	if (param.rfind("port:", 0) == 0)
+	{
+		const std::string id = param.substr(5);
+		for (char c : id)
+			if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.') return "";
+		return id.empty() ? "" : param;
+	}
+
+	// Anything in the player's own history, wherever it is
+	if (g_hooks.get_recents)
+		for (const auto& r : g_hooks.get_recents())
+			if (r == param) return param;
+
+	std::string norm = param;
+	std::replace(norm.begin(), norm.end(), '\\', '/');
+	std::vector<std::string> parts;
+	if (!SplitSafePath(norm, parts)) return "";
+	size_t root = (!parts.empty() && parts[0] == "app") ? 1 : 0;
+	if (parts.size() < root + 3 || parts[root] != "roms") return "";
+	fs::path p(root ? "app/roms/" + parts[2] : "roms/" + parts[1]);
+	for (size_t i = root + 2; i < parts.size(); ++i) p /= parts[i];
+	std::error_code ec;
+	return fs::is_regular_file(p, ec) ? p.string() : "";
 }
 
 static std::string WebAdminBuildStatusJson(const std::string& csrf_token = "")
@@ -560,6 +990,7 @@ static std::string WebAdminBuildStatusJson(const std::string& csrf_token = "")
 	ss << ",\"game_name\":" << JsonQuote((running && g_hooks.get_game_name) ? g_hooks.get_game_name() : "");
 	ss << ",\"core_name\":" << JsonQuote((running && g_hooks.get_core_name) ? g_hooks.get_core_name() : "");
 	ss << ",\"volume\":" << (g_hooks.get_volume ? g_hooks.get_volume() : 100);
+	ss << ",\"slot\":" << (g_hooks.get_slot ? g_hooks.get_slot() : 0);
 	ss << ",\"is_muted\":" << ((g_hooks.get_mute && g_hooks.get_mute()) ? "true" : "false");
 
 	// Cloud status
@@ -861,6 +1292,20 @@ html, body {
   flex-direction: column;
   gap: 10px;
 }
+.trust-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex-basis: 100%; font-size: 12px; color: var(--text-muted); cursor: pointer; }
+.trust-row select { padding: 2px 6px; font-size: 12px; }
+.login-msg { flex-basis: 100%; font-size: 12px; color: #fca5a5; }
+.login-msg:empty { display: none; }
+#auth-header { flex-wrap: wrap; }
+#lbl-online.offline { background: var(--red-dim); border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+.badge-warn { background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.4); color: var(--gold-primary); font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px; }
+.folder-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 13px; color: var(--text-muted); }
+.folder-bar span { overflow-wrap: anywhere; }
+.rom-name { min-width: 0; overflow-wrap: anywhere; }
+.pin-modal { position: fixed; inset: 0; z-index: 500; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.7); padding: 16px; }
+.pin-modal.open { display: flex; }
+.pin-modal .card { max-width: 380px; width: 100%; background: #0d131f; margin: 0; }
+.pin-modal .row { display: flex; gap: 8px; margin-top: 14px; }
 .auth-bar {
   display: flex;
   gap: 6px;
@@ -1467,8 +1912,8 @@ input:checked + .slider:before {
         <div class="brand-sub">
 )raw";
 	h << R"raw(          <span class="badge badge-gold" id="lbl-platform">LAN</span>
-          <span class="badge" id="lbl-version">v0.98</span>
-          <span class="badge badge-live"><span class="live-dot pulse"></span> ONLINE</span>
+          <span class="badge" id="lbl-version">v)raw" APP_VERSION R"raw(</span>
+          <span class="badge badge-live" id="lbl-online">● ONLINE</span>
         </div>
       </div>
     </div>
@@ -1522,6 +1967,16 @@ input:checked + .slider:before {
 	h << R"raw(      <div id="auth-header" class="auth-bar">
         <input type="password" id="pin-input" maxlength="4" placeholder="PIN" class="pin-field">
         <button id="btn-login" class="btn-primary btn-sm">Conectar</button>
+        <label id="trust-row" class="trust-row">
+          <input type="checkbox" id="trust-check"> Confiar neste aparelho por
+          <select id="trust-days">
+            <option value="1">1 dia</option>
+            <option value="7">7 dias</option>
+            <option value="30" selected>30 dias</option>
+            <option value="90">90 dias</option>
+          </select>
+        </label>
+        <div id="login-msg" class="login-msg" role="alert"></div>
         <button id="btn-logout" style="display:none;" class="btn-secondary btn-sm">Sair</button>
       </div>
       <div class="footer-meta">
@@ -1552,6 +2007,19 @@ input:checked + .slider:before {
       </p>
     </div>
 
+    <div id="pin-modal" class="pin-modal" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+      <div class="card">
+        <h3 id="pin-modal-title" style="color:var(--gold-primary);margin-bottom:8px;">Confirme o PIN</h3>
+        <p style="color:var(--text-muted);font-size:13px;">Este aparelho entra sem PIN. Para apagar jogos, digite o PIN que aparece no Karamelo.</p>
+        <div class="row">
+          <input type="password" inputmode="numeric" id="pin-modal-input" maxlength="4" placeholder="PIN" class="pin-field" aria-label="PIN">
+          <button id="pin-modal-ok" class="btn-primary btn-sm">Confirmar</button>
+          <button id="pin-modal-cancel" class="btn-secondary btn-sm">Cancelar</button>
+        </div>
+        <div id="pin-modal-msg" class="login-msg" role="alert" style="margin-top:8px;"></div>
+      </div>
+    </div>
+
     <!-- App Container -->
     <div id="app-container" style="display:none;">
       <!-- TAB 1: Painel & Controle -->
@@ -1559,7 +2027,7 @@ input:checked + .slider:before {
         <div class="card">
           <div class="card-title">
             <span><span class="live-dot pulse" style="margin-right:6px;"></span>Jogo em Execução</span>
-            <span class="badge badge-gold">DirectX 11 / WASAPI</span>
+
           </div>
           <div id="live-game-box" style="margin-bottom:16px;">
 )raw";
@@ -1568,8 +2036,8 @@ input:checked + .slider:before {
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
             <button class="btn-secondary" id="btn-act-pause">⏸ Pausar / Retomar</button>
-            <button class="btn-secondary" id="btn-act-save">💾 Salvar F2</button>
-            <button class="btn-secondary" id="btn-act-load">📂 Carregar F4</button>
+            <button class="btn-secondary" id="btn-act-save">💾 Salvar</button>
+            <button class="btn-secondary" id="btn-act-load">📂 Carregar</button>
             <button class="btn-secondary" id="btn-act-shot">📸 Screenshot</button>
             <button class="btn-danger" id="btn-act-reset">🔄 Reset</button>
           </div>
@@ -1798,23 +2266,24 @@ input:checked + .slider:before {
           <div class="sys-grid" id="sys-pills"></div>
           <div class="drop-zone" id="rom-drop">
             <p style="font-size:15px;color:var(--gold-primary);font-weight:700;margin-bottom:6px;">📥 Arraste arquivos de ROM aqui para enviar direto ao console!</p>
-            <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Formatos suportados: .zip, .7z, .chd, .iso, .sfc, .nes, .bin, .cue, .gba, etc.</p>
+            <p style="font-size:12px;color:var(--text-muted);margin-bottom:12px;">Formatos: .zip, .7z, .chd, .iso, .bin, .cue, .gdi, .cdi, .sfc, .nes, .gba, etc. Jogos de CD também, sem limite prático de tamanho.</p>
             <div style="display:flex;justify-content:center;align-items:center;gap:10px;margin-bottom:12px;font-size:12.5px;">
               <span>Destino:</span>
               <select id="upload-dest-select" style="padding:5px 10px;font-size:12.5px;">
-                <option value="system">roms/<span id="opt-cur-sys">SNES</span></option>
-                <option value="bios">bios/ (Raiz)</option>
+                <option value="system" id="opt-cur-sys">Pasta aberta abaixo</option>
+                <option value="bios">BIOS (pasta certa automática)</option>
               </select>
             </div>
             <input type="file" id="rom-file-input" multiple style="display:none;">
             <button class="btn-primary" id="btn-browse-roms">📁 Selecionar Arquivos do Dispositivo</button>
             <div class="progress-bar" id="upload-pbar" style="display:none;"><div class="progress-fill" id="upload-pfill"></div></div>
-            <p id="upload-status" style="font-size:12.5px;margin-top:8px;color:var(--gold-primary);"></p>
+            <p id="upload-status" style="white-space:pre-line;font-size:12.5px;margin-top:8px;color:var(--gold-primary);"></p>
           </div>
           <div class="card-title" style="margin-top:20px;">
             <span>Jogos Instalados na Pasta</span>
             <span id="lbl-rom-count" class="badge badge-gold">0 jogos</span>
           </div>
+          <div class="folder-bar"><button class="btn-secondary btn-sm" id="btn-folder-up" style="display:none;">⬅ Voltar</button><span id="lbl-folder"></span></div>
           <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center;">
 )raw";
 	h << R"raw(            <input type="text" id="rom-search" placeholder="🔍 Buscar jogo nesta pasta..." style="flex:1;">
@@ -1832,13 +2301,14 @@ input:checked + .slider:before {
             <span id="lbl-bios-health" class="badge-ok">-</span>
           </div>
           <p class="card-desc">
-            Confere se cada arquivo está na pasta e com o tamanho certo. Arraste qualquer BIOS ausente aqui para enviá-la para a pasta correta automaticamente.
+            Confere se cada arquivo está na pasta certa e se o conteúdo é de uma BIOS conhecida (MD5). Arraste uma BIOS aqui para enviá-la para a pasta correta automaticamente.
           </p>
           <div style="background:rgba(245,158,11,0.06);border-left:3px solid var(--gold-primary);padding:10px 14px;border-radius:6px;margin-bottom:16px;font-size:12.5px;color:var(--text-main);">
             <strong>Importante:</strong> Consoles de cartucho puro (SNES, Mega Drive, NES, N64, Game Boy, GBA, Atari) não necessitam de BIOS. Apenas sistemas de CD/disco e computadores clássicos exigem firmware.
           </div>
           <div class="drop-zone" id="bios-drop" style="padding:18px;margin-bottom:16px;">
             <p style="color:var(--gold-primary);font-size:14px;font-weight:700;">📥 Solte um arquivo de BIOS aqui (.bin, .rom, .pce, .img)</p>
+            <p id="bios-upload-status" style="font-size:12.5px;margin-top:8px;color:var(--gold-primary);white-space:pre-line;"></p>
           </div>
           <div id="bios-table"></div>
         </div>
@@ -1924,6 +2394,47 @@ input:checked + .slider:before {
 )raw";
 	h << R"raw(let csrfToken='';
 let curSystem='SNES';
+let curFolder='';
+let curIsPorts=false;
+const kErr={
+  unsupported_type:'este tipo de arquivo não é aceito',
+  invalid_name:'o nome do arquivo tem caracteres não aceitos',
+  invalid_system:'não dá para enviar para esta pasta',
+  invalid_content:'o conteúdo não é o que o nome diz (arquivo corrompido ou incompleto)',
+  empty_file:'o arquivo está vazio',
+  file_too_large:'o arquivo é grande demais',
+  no_space:'não há espaço livre no disco',
+  exists:'já existe um arquivo com este nome',
+  incomplete_request:'a conexão caiu no meio do envio',
+  write_failed:'não deu para gravar no disco (o jogo pode estar aberto)',
+  unauthorized:'a sessão acabou, entre de novo com o PIN',
+  csrf_invalid:'a página está desatualizada, recarregue',
+  in_use:'o arquivo está em uso (feche o jogo primeiro)',
+  file_not_found:'o arquivo não está mais na pasta',
+  launch_path_not_allowed:'o arquivo não foi encontrado',
+  network:'sem conexão com o Karamelo'
+};
+function errText(e){return kErr[e]||('erro: '+(e||'desconhecido'));}
+function pinErrText(d){
+  if(d.error==='rate_limited'||(d.error==='invalid_pin'&&d.retry_after>0)){
+    const s=d.retry_after||60;
+    return 'Muitas tentativas erradas. Espere '+(s>=120?Math.ceil(s/60)+' minutos':s+' segundos')+' e tente de novo. Até lá, nem o PIN certo entra.';
+  }
+  if(d.error==='invalid_pin')return 'PIN incorreto.'+(d.attempts_left!==undefined?' Restam '+d.attempts_left+' tentativa(s).':'')+' O PIN muda cada vez que o Karamelo abre.';
+  return errText(d.error);
+}
+async function postJson(url,obj){
+  try{
+    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify(obj)});
+    const d=await r.json().catch(()=>({}));
+    return {ok:r.ok,status:r.status,d:d};
+  }catch(e){return {ok:false,status:0,d:{error:'network'}};}
+}
+function setOnline(on){
+  const b=document.getElementById('lbl-online');if(!b)return;
+  b.textContent=on?'● ONLINE':'● SEM CONEXÃO';b.classList.toggle('offline',!on);
+  if(!on){const g=document.getElementById('lbl-game-status');if(g)g.textContent='KARAMELO FECHADO OU FORA DA REDE';}
+}
 let allCurrentRoms=[];
 let statusTimer=null;
 
@@ -1943,6 +2454,8 @@ function setAuthVisible(auth){
   document.getElementById('app-container').style.display=auth?'block':'none';
   document.getElementById('pin-input').style.display=auth?'none':'inline-block';
   document.getElementById('btn-login').style.display=auth?'none':'inline-block';
+  document.getElementById('trust-row').style.display=auth?'none':'flex';
+  if(auth)document.getElementById('login-msg').textContent='';
   document.getElementById('btn-logout').style.display=auth?'inline-block':'none';
 }
 document.querySelectorAll('.tab-btn').forEach(btn=>{
@@ -1965,7 +2478,8 @@ document.querySelectorAll('.tab-btn').forEach(btn=>{
   });
 });
 async function remoteAction(act,param){
-  await fetch('/api/remote',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({action:act,param:param||''})});
+  const r=await postJson('/api/remote',{action:act,param:param||''});
+  if(!r.ok&&act==='launch')alert('Não deu para abrir: '+errText(r.d.error)+'.');
   loadStatus();
 }
 )raw";
@@ -1982,10 +2496,7 @@ const volSlider=document.getElementById('vol-slider');
 const volVal=document.getElementById('vol-val');
 volSlider.addEventListener('input',e=>{volVal.textContent=e.target.value+'%';});
 volSlider.addEventListener('change',e=>{remoteAction('volume',e.target.value);});
-document.getElementById('btn-act-mute').addEventListener('click',()=>{
-  const cur=parseInt(volSlider.value,10);
-  remoteAction('volume',cur===0?'100':'0');
-});
+document.getElementById('btn-act-mute').addEventListener('click',()=>remoteAction('mute'));
 
 // RetroAchievements Controls & Trophies
 async function loadRaConfig(){
@@ -2185,7 +2696,10 @@ async function applyEmulationConfig(){
   loadEmulationConfig();
 }
 document.getElementById('btn-apply-video')?.addEventListener('click',applyEmulationConfig);
-document.getElementById('cfg-slot')?.addEventListener('change',applyEmulationConfig);
+document.getElementById('cfg-slot')?.addEventListener('change',async e=>{
+  await postJson('/api/emulation/config',{slot:parseInt(e.target.value,10)});
+  loadStatus();
+});
 document.getElementById('btn-slot-save')?.addEventListener('click',()=>{
   const sl=parseInt(document.getElementById('cfg-slot')?.value||'0',10);
   remoteAction('save_slot',String(sl));
@@ -2313,7 +2827,9 @@ async function batchSystemAction(payload, btn){
   }
 }
 async function loadStatus(){
-  const r=await fetch('/api/status');
+  let r;
+  try{r=await fetch('/api/status');}catch(e){setOnline(false);return;}
+  setOnline(true);
   if(!r.ok){
     setAuthVisible(false);
     return;
@@ -2347,6 +2863,12 @@ async function loadStatus(){
   if(d.volume!==undefined&&document.activeElement!==volSlider){
     volSlider.value=d.volume;volVal.textContent=d.volume+'%';
   }
+  const mb=document.getElementById('btn-act-mute');if(mb)mb.textContent=d.is_muted?'🔈 Ativar som':'🔇 Mudo';
+  if(d.slot!==undefined){
+    const a=document.getElementById('btn-act-save');if(a)a.textContent='💾 Salvar (slot '+d.slot+')';
+    const b=document.getElementById('btn-act-load');if(b)b.textContent='📂 Carregar (slot '+d.slot+')';
+    const c=document.getElementById('lbl-slot-info');if(c)c.textContent='Slot '+d.slot;
+  }
   const recList=document.getElementById('recents-list');if(recList){
     recList.replaceChildren();
     if(d.recents&&d.recents.length){
@@ -2374,8 +2896,7 @@ async function loadSystems(){
       curSystem=s.id;document.querySelectorAll('.sys-pill').forEach(el=>el.classList.remove('active'));
 )raw";
 	h << R"raw(      p.classList.add('active');document.getElementById('lbl-selected-sys').textContent=s.name;
-      const opt=document.getElementById('opt-cur-sys');if(opt)opt.textContent=s.name;
-      loadRoms(s.id);
+      curFolder='';loadRoms(s.id);
     });
     box.appendChild(p);
   });
@@ -2385,27 +2906,82 @@ function renderFilteredRoms(){
   const query=(document.getElementById('rom-search')?.value||'').toLowerCase().trim();
   const tbl=document.getElementById('roms-table');if(!tbl)return;tbl.replaceChildren();
   const filtered=allCurrentRoms.filter(r=>r.name.toLowerCase().includes(query));
-  const cnt=document.getElementById('lbl-rom-count');if(cnt)cnt.textContent=filtered.length+' jogos'+(query?' (filtrados)':'');
+  const cnt=document.getElementById('lbl-rom-count');if(cnt){
+    const nd=filtered.filter(r=>r.dir).length,nf=filtered.length-nd;
+    cnt.textContent=(nd?nd+(nd===1?' pasta, ':' pastas, '):'')+nf+(nf===1?' jogo':' jogos')+(query?' (filtrados)':'');
+  }
   if(!filtered.length){
     const emp=document.createElement('p');emp.style.color='var(--text-dim)';emp.style.padding='14px';
     emp.textContent=query?'Nenhum jogo encontrado para "'+query+'".':'Nenhuma ROM encontrada nesta pasta.';
     tbl.appendChild(emp);return;
   }
-  filtered.forEach(item=>{
+  const kMax=500;
+  filtered.slice(0,kMax).forEach(item=>{
     const row=document.createElement('div');row.className='table-row';
-    const l=document.createElement('span');l.textContent=item.name+' ('+item.size_str+')';
-    const acts=document.createElement('div');acts.style.display='flex';acts.style.gap='6px';
-    const play=document.createElement('button');play.className='btn-primary btn-sm';play.textContent='▶ Jogar';
-    play.addEventListener('click',()=>remoteAction('launch',item.path));
-    const del=document.createElement('button');del.className='btn-danger btn-sm';del.textContent='🗑️';
-    del.addEventListener('click',async()=>{
-      if(confirm('Excluir ROM '+item.name+'?')){
-        await fetch('/api/roms/delete',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrfToken},body:JSON.stringify({system:curSystem,filename:item.name})});
-        loadRoms(curSystem);loadSystems();
+    const l=document.createElement('span');l.className='rom-name';
+    l.textContent=(item.dir?'📁 ':'')+item.name+(item.size_str?' ('+item.size_str+')':'');
+    const acts=document.createElement('div');acts.style.display='flex';acts.style.gap='6px';acts.style.flexShrink='0';
+    if(item.dir){
+      const open=document.createElement('button');open.className='btn-secondary btn-sm';open.textContent='Abrir pasta';
+      open.addEventListener('click',()=>openFolder(curFolder?curFolder+'/'+item.name:item.name));
+      acts.appendChild(open);
+    }else{
+      const play=document.createElement('button');play.className='btn-primary btn-sm';play.textContent='▶ Jogar';
+      play.addEventListener('click',()=>remoteAction('launch',item.path));
+      acts.appendChild(play);
+      if(!curIsPorts){
+        const del=document.createElement('button');del.className='btn-danger btn-sm';del.textContent='🗑️';
+        del.title='Apagar '+item.name;del.setAttribute('aria-label',del.title);
+        del.addEventListener('click',()=>deleteRom(item));
+        acts.appendChild(del);
       }
-    });
-    acts.appendChild(play);acts.appendChild(del);row.appendChild(l);row.appendChild(acts);tbl.appendChild(row);
+    }
+    row.appendChild(l);row.appendChild(acts);tbl.appendChild(row);
   });
+  if(filtered.length>kMax){
+    const more=document.createElement('p');more.style.color='var(--text-dim)';more.style.padding='14px';
+    more.textContent='Mostrando '+kMax+' de '+filtered.length+'. Use a busca para achar os outros.';tbl.appendChild(more);
+  }
+}
+)raw";
+	h << R"raw(function openFolder(path){
+  curFolder=path;const s=document.getElementById('rom-search');if(s)s.value='';
+  loadRoms(curSystem);
+}
+document.getElementById('btn-folder-up')?.addEventListener('click',()=>{
+  const i=curFolder.lastIndexOf('/');openFolder(i<0?'':curFolder.slice(0,i));
+});
+function askPin(){
+  return new Promise(done=>{
+    const m=document.getElementById('pin-modal'),inp=document.getElementById('pin-modal-input'),msg=document.getElementById('pin-modal-msg');
+    const ok=document.getElementById('pin-modal-ok'),no=document.getElementById('pin-modal-cancel');
+    inp.value='';msg.textContent='';m.classList.add('open');inp.focus();
+    const close=v=>{m.classList.remove('open');inp.value='';ok.onclick=no.onclick=inp.onkeydown=null;done(v);};
+    ok.onclick=async()=>{
+      const r=await postJson('/api/confirm-pin',{pin:inp.value});
+      if(r.ok)close(true);else{msg.textContent=pinErrText(r.d);inp.value='';inp.focus();}
+    };
+    no.onclick=()=>close(false);
+    inp.onkeydown=e=>{if(e.key==='Enter')ok.onclick();if(e.key==='Escape')close(false);};
+  });
+}
+async function deleteRom(item){
+  const q='system='+encodeURIComponent(curSystem)+'&folder='+encodeURIComponent(curFolder)+'&filename='+encodeURIComponent(item.name);
+  let rel={files:[]};
+  try{const r=await fetch('/api/roms/related?'+q);if(r.ok)rel=await r.json();}catch(e){}
+  let txt='Apagar de vez "'+item.name+'"?';
+  if(rel.files.length){
+    txt+='\n\nVão junto os arquivos deste disco:\n'+rel.files.slice(0,12).map(f=>'- '+f.name+(f.size_str?' ('+f.size_str+')':'')).join('\n');
+    if(rel.files.length>12)txt+='\n... e mais '+(rel.files.length-12);
+  }
+  txt+='\n\nNão vai para a lixeira.';
+  if(!confirm(txt))return;
+  if(rel.pin_required&&!(await askPin()))return;
+  const body={system:curSystem,folder:curFolder,filename:item.name,companions:true};
+  let r=await postJson('/api/roms/delete',body);
+  if(r.d.error==='pin_required'){if(!(await askPin()))return;r=await postJson('/api/roms/delete',body);}
+  if(!r.ok)alert('Não apagou: '+errText(r.d.error)+'.'+(r.d.file?' Arquivo: '+r.d.file:''));
+  loadRoms(curSystem);loadSystems();
 }
 )raw";
 	h << R"raw(document.getElementById('rom-search')?.addEventListener('input',renderFilteredRoms);
@@ -2413,8 +2989,13 @@ document.getElementById('btn-clear-search')?.addEventListener('click',()=>{
   const el=document.getElementById('rom-search');if(el)el.value='';renderFilteredRoms();
 });
 async function loadRoms(sys){
-  const r=await fetch('/api/roms?system='+encodeURIComponent(sys));if(!r.ok)return;const d=await r.json();
-  allCurrentRoms=d.roms||[];renderFilteredRoms();
+  const folder=curFolder;
+  const r=await fetch('/api/roms?system='+encodeURIComponent(sys)+'&folder='+encodeURIComponent(folder));if(!r.ok)return;const d=await r.json();
+  if(sys!==curSystem||folder!==curFolder)return; // the player already moved on
+  allCurrentRoms=d.roms||[];curIsPorts=!!d.ports;
+  document.getElementById('btn-folder-up').style.display=folder?'inline-block':'none';
+  document.getElementById('lbl-folder').textContent=(document.getElementById('lbl-selected-sys')?.textContent||sys)+(folder?' / '+folder.split('/').join(' / '):'');
+  renderFilteredRoms();
 }
 async function loadBios(){
   const r=await fetch('/api/bios');if(!r.ok)return;const d=await r.json();
@@ -2423,14 +3004,22 @@ async function loadBios(){
   d.items.forEach(it=>{
     if(it.present)ok++;
     const row=document.createElement('div');row.className='table-row';
-    const l=document.createElement('div');l.style.display='flex';l.style.alignItems='center';l.style.gap='8px';
+    const l=document.createElement('div');l.style.display='flex';l.style.alignItems='center';l.style.gap='8px';l.className='rom-name';l.style.flexWrap='wrap';
     const name=document.createElement('span');name.textContent=it.system+' - '+it.filename;
     const req=document.createElement('span');req.className='badge';req.style.fontSize='10px';
     req.textContent=it.required?'Obrigatório':'Opcional';
     if(it.required){req.style.borderColor='rgba(245,158,11,0.4)';req.style.color='var(--gold-primary)';}
     l.appendChild(name);l.appendChild(req);
-    const s=document.createElement('span');s.className=it.present?'badge-ok':'badge-missing';
-    s.textContent=it.present?'PRESENTE':'AUSENTE';row.appendChild(l);row.appendChild(s);tbl.appendChild(row);
+    const k={ok:['badge-ok','CONFERIDA','Conteúdo igual ao da BIOS conhecida'],
+      unchecked:['badge-ok','PRESENTE','Está na pasta. Não há assinatura para conferir o conteúdo'],
+      different:['badge-warn','OUTRA VERSÃO','O conteúdo não é o da BIOS esperada: pode ser outra versão, que talvez funcione, ou um arquivo errado'],
+      misplaced:['badge-warn','PASTA ERRADA','Está solta em bios/. O certo é bios/'+it.subdir+'/'],
+      missing:['badge-missing','AUSENTE','']}[it.state]||['badge-missing','AUSENTE',''];
+    if(it.state==='different'||it.state==='misplaced'){
+      const w=document.createElement('span');w.style.color='var(--text-muted)';w.style.fontSize='12px';w.textContent=k[2];
+      l.style.flexWrap='wrap';l.appendChild(w);
+    }
+    const s=document.createElement('span');s.className=k[0];s.style.flexShrink='0';s.textContent=k[1];s.title=k[2];row.appendChild(l);row.appendChild(s);tbl.appendChild(row);
   });
   const pct=Math.round((ok/d.items.length)*100);
   const hl=document.getElementById('lbl-bios-health');if(hl){
@@ -2438,20 +3027,55 @@ async function loadBios(){
     hl.className=pct===100?'badge-ok':'badge-missing';
   }
 }
+function sendFile(url,file,onProgress){
+  return new Promise(done=>{
+    const x=new XMLHttpRequest();x.open('POST',url);
+    x.setRequestHeader('X-CSRF-Token',csrfToken);x.setRequestHeader('Content-Type','application/octet-stream');
+    x.upload.onprogress=e=>{if(e.lengthComputable)onProgress(e.loaded/e.total);};
+    x.onload=()=>{let d={};try{d=JSON.parse(x.responseText);}catch(e){}done({ok:x.status===200,d:d});};
+    x.onerror=x.onabort=()=>done({ok:false,d:{error:'incomplete_request'}});
+    x.send(file);
+  });
+}
+let uploading=false;
 async function uploadFiles(files,destSys){
+  const isBios=destSys==='bios';
+  const ustat=document.getElementById(isBios&&document.getElementById('tab-bios').classList.contains('active')?'bios-upload-status':'upload-status');
+  if(uploading){alert('Espere o envio atual terminar.');return;}
+  uploading=true;
   const pbar=document.getElementById('upload-pbar');const pfill=document.getElementById('upload-pfill');
-  const ustat=document.getElementById('upload-status');
+  const folder=isBios?'':curFolder;const good=[],bad=[],skipped=[];
   if(pbar)pbar.style.display='block';
-  for(let i=0;i<files.length;i++){
 )raw";
-	h << R"raw(    const f=files[i];if(ustat)ustat.textContent='Enviando ('+(i+1)+'/'+files.length+'): '+f.name;
-    const buf=await f.arrayBuffer();
-    await fetch('/api/upload?system='+encodeURIComponent(destSys)+'&filename='+encodeURIComponent(f.name),
-      {method:'POST',headers:{'X-CSRF-Token':csrfToken,'Content-Type':'application/octet-stream'},body:buf});
-    if(pfill)pfill.style.width=Math.round(((i+1)/files.length)*100)+'%';
+	h << R"raw(  files=[...files];
+  for(let i=0;i<files.length;i++){
+    const f=files[i];const label='Enviando ('+(i+1)+'/'+files.length+'): '+f.name;
+    if(ustat)ustat.textContent=label;if(pfill)pfill.style.width='0%';
+    const q='system='+encodeURIComponent(destSys)+'&folder='+encodeURIComponent(folder)+'&filename='+encodeURIComponent(f.name);
+    let chk={error:'network'};
+    try{const r=await fetch('/api/upload/check?'+q+'&size='+f.size);chk=await r.json();}catch(e){}
+    let over='';
+    if(chk.error==='exists'){
+      if(!confirm('Já existe "'+f.name+'" nesta pasta. Substituir pelo novo?')){skipped.push(f.name);continue;}
+      over='&overwrite=1';chk.error='';
+    }
+    if(chk.error){bad.push(f.name+': '+errText(chk.error));continue;}
+    const r=await sendFile('/api/upload?'+q+over,f,p=>{
+      const pc=Math.round(p*100);if(pfill)pfill.style.width=pc+'%';if(ustat)ustat.textContent=label+' '+pc+'%';
+    });
+    if(r.ok)good.push(f.name+(isBios&&r.d.dest?' → '+r.d.dest:''));else bad.push(f.name+': '+errText(r.d.error));
   }
-  if(ustat)ustat.textContent='Upload concluído com sucesso!';
-  setTimeout(()=>{if(pbar)pbar.style.display='none';if(pfill)pfill.style.width='0%';},1500);
+  uploading=false;
+  if(ustat){
+    const out=[];
+    if(good.length)out.push((good.length===1?'1 arquivo enviado':good.length+' arquivos enviados')+(isBios?': '+good.join(', '):'')+'.');
+    if(skipped.length)out.push('Não substituídos: '+skipped.join(', ')+'.');
+    if(bad.length)out.push('NÃO foram enviados:\n'+bad.map(b=>'- '+b).join('\n'));
+    ustat.textContent=out.join('\n');
+    ustat.style.color=bad.length?'#fca5a5':'var(--emerald)';
+  }
+  if(pbar)pbar.style.display='none';
+  const inp=document.getElementById('rom-file-input');if(inp)inp.value='';
   loadRoms(curSystem);loadSystems();loadBios();
 }
 function getChosenUploadTarget(){
@@ -2502,25 +3126,29 @@ document.getElementById('btn-browse-roms')?.addEventListener('click',()=>documen
 document.getElementById('rom-file-input')?.addEventListener('change',e=>{if(e.target.files.length)uploadFiles(e.target.files,getChosenUploadTarget());});
 document.getElementById('pin-input')?.addEventListener('keydown',e=>{if(e.key==='Enter')document.getElementById('btn-login').click();});
 document.getElementById('btn-login')?.addEventListener('click',async()=>{
-  const pin=document.getElementById('pin-input')?.value||'';
-  const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pin})});
-  if(r.ok){
-    const d=await r.json();csrfToken=d.csrf_token||'';setAuthVisible(true);
-    loadStatus();if(!statusTimer)statusTimer=setInterval(()=>{loadStatus();if(document.getElementById('tab-ra')?.classList.contains('active')){loadRaConfig();loadRaAchievements();}},2500);
-  }else{alert('PIN incorreto ou expirado.');}
+  const inp=document.getElementById('pin-input'),msg=document.getElementById('login-msg');
+  const trust=document.getElementById('trust-check').checked?parseInt(document.getElementById('trust-days').value,10):0;
+  msg.textContent='';
+  const r=await postJson('/api/login',{pin:inp.value,trust_days:trust});
+  inp.value='';
+  if(!r.ok){msg.textContent=pinErrText(r.d);inp.focus();return;}
+  csrfToken=r.d.csrf_token||'';setAuthVisible(true);
+  if(trust&&!r.d.trusted)alert('Entrou, mas não deu para guardar este aparelho como confiável.');
+  loadStatus();loadAll();
 });
 document.getElementById('btn-logout')?.addEventListener('click',async()=>{
-  await fetch('/api/logout',{method:'POST',headers:{'X-CSRF-Token':csrfToken}});
-  csrfToken='';setAuthVisible(false);if(statusTimer){clearInterval(statusTimer);statusTimer=null;}
+  await postJson('/api/logout',{});
+  csrfToken='';setAuthVisible(false);
 });
-loadStatus().then(()=>{
+function loadAll(){
   loadRaConfig();
   loadEmulationConfig();
   loadSystemsVisibility();
   loadBios();
   loadSystems();
-});
-if(!statusTimer) statusTimer=setInterval(()=>{loadStatus();if(document.getElementById('tab-ra')?.classList.contains('active')){loadRaConfig();loadRaAchievements();}},2500);
+}
+loadStatus().then(()=>{if(csrfToken)loadAll();});
+if(!statusTimer) statusTimer=setInterval(()=>{loadStatus();if(csrfToken&&document.getElementById('tab-ra')?.classList.contains('active')){loadRaConfig();loadRaAchievements();}},2500);
 </script></body></html>)raw";
 	return h.str();
 }
@@ -2545,14 +3173,119 @@ static std::string ExtractHeaderValue(const std::string& headers, const std::str
 	return headers.substr(pos, end == std::string::npos ? std::string::npos : (end - pos));
 }
 
-static std::string ExtractCookieSid(const std::string& headers)
+static std::string ExtractCookie(const std::string& headers, const std::string& name)
 {
-	std::string cookie = ExtractHeaderValue(headers, "Cookie");
-	size_t pos = cookie.find("karamelo_sid=");
-	if (pos == std::string::npos) return "";
-	pos += 13;
-	size_t end = cookie.find_first_of("; \r\n", pos);
-	return cookie.substr(pos, end == std::string::npos ? std::string::npos : (end - pos));
+	const std::string cookie = ExtractHeaderValue(headers, "Cookie");
+	size_t pos = 0;
+	while (pos < cookie.size())
+	{
+		while (pos < cookie.size() && (cookie[pos] == ' ' || cookie[pos] == ';')) pos++;
+		size_t end = cookie.find(';', pos);
+		if (end == std::string::npos) end = cookie.size();
+		if (cookie.compare(pos, name.size() + 1, name + "=") == 0)
+			return cookie.substr(pos + name.size() + 1, end - pos - name.size() - 1);
+		pos = end;
+	}
+	return "";
+}
+
+static std::string DeviceCookieHeader(const std::string& value, int days)
+{
+	return "Set-Cookie: karamelo_dev=" + value + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=" +
+		std::to_string((long long)days * 86400) + "\r\n";
+}
+
+// The trusted device behind this request, or nullptr. Cookie: "<id>.<key>".
+static TrustedDevice* FindDeviceLocked(const std::string& headers)
+{
+	const std::string ck = ExtractCookie(headers, "karamelo_dev");
+	if (ck.size() != 16 + 1 + 64 || ck[16] != '.') return nullptr;
+	const std::string id = ck.substr(0, 16), key = ck.substr(17);
+	if (!IsHex(id, 16) || !IsHex(key, 64)) return nullptr;
+	LoadDevicesLocked();
+	const std::string hash = CloudSyncComputeSha256Bytes((const uint8_t*)key.data(), key.size());
+	for (auto& d : g_devices)
+		if (d.id == id)
+			return (ConstantTimeEquals(d.key_hash, hash) && !DeviceExpired(d, (int64_t)time(NULL))) ? &d : nullptr;
+	return nullptr;
+}
+
+// Who is asking: a PIN session first, then a trusted device.
+static bool AuthenticateRequest(const std::string& headers, WebSession& out)
+{
+	const int64_t now = (int64_t)time(NULL);
+	const std::string sid = ExtractCookie(headers, "karamelo_sid");
+	std::lock_guard<std::mutex> lk(g_web_mutex);
+	if (!sid.empty())
+	{
+		auto it = g_sessions.find(sid);
+		if (it != g_sessions.end())
+		{
+			if (now < it->second.expires_utc)
+			{
+				it->second.expires_utc = now + 1800;
+				out = it->second;
+				return true;
+			}
+			g_sessions.erase(it);
+		}
+	}
+
+	TrustedDevice* dev = FindDeviceLocked(headers);
+	if (!dev) return false;
+	WebSession& s = g_device_sessions[dev->id];
+	if (s.csrf_token.empty())
+	{
+		s.csrf_token = RandomHexToken(32);
+		if (s.csrf_token.empty()) return false;
+		s.session_id = dev->id;
+		s.via_device = true;
+	}
+	// The trust period counts from the last use. Once an hour is precise enough
+	// and keeps the page's polling from writing the file every few seconds.
+	if (now - dev->last_used_utc > 3600)
+	{
+		dev->last_used_utc = now;
+		SaveDevicesLocked();
+	}
+	out = s;
+	return true;
+}
+
+// Checks a typed PIN against the lockout and the current PIN. On refusal fills
+// the HTTP status and a body the page can explain.
+static bool CheckPin(const std::string& typed, const char*& http_status, std::string& json)
+{
+	const int64_t now = (int64_t)time(NULL);
+	std::lock_guard<std::mutex> lk(g_web_mutex);
+	if (now < g_lockout_until_utc)
+	{
+		http_status = "429 Too Many Requests";
+		json = "{\"error\":\"rate_limited\",\"retry_after\":" + std::to_string(g_lockout_until_utc - now) + "}";
+		return false;
+	}
+	if (ConstantTimeEquals(typed, g_web_pin))
+	{
+		g_failed_login_count = 0;
+		g_lockout_rounds = 0;
+		return true;
+	}
+	// A 4-digit PIN is only as good as this limit. A fixed 60 s per 5
+	// tries still falls to a script overnight, so each lockout doubles,
+	// up to an hour, until someone gets it right.
+	int64_t wait = 0;
+	const int left = 5 - ++g_failed_login_count;
+	if (left <= 0)
+	{
+		wait = (int64_t)60 << (g_lockout_rounds < 6 ? g_lockout_rounds : 6);
+		g_lockout_rounds++;
+		g_lockout_until_utc = now + wait;
+		g_failed_login_count = 0;
+	}
+	http_status = "401 Unauthorized";
+	json = "{\"error\":\"invalid_pin\",\"attempts_left\":" + std::to_string(left > 0 ? left : 0) +
+		",\"retry_after\":" + std::to_string(wait) + "}";
+	return false;
 }
 
 static std::string UrlDecodeParam(const std::string& in)
@@ -2678,6 +3411,139 @@ static void SendRejectAndDrain(
 	}
 }
 
+#ifdef _WIN32
+using WebSocketHandle = SOCKET;
+#else
+using WebSocketHandle = int;
+#endif
+
+static constexpr uint64_t kMaxUploadBytes = 64ull * 1024 * 1024 * 1024;
+
+struct UploadTarget
+{
+	fs::path    dir;
+	fs::path    dest;
+	std::string shown;      // "bios/np2kai", "roms/SNES"
+	const char* status = "400 Bad Request";
+	std::string error;      // empty = may go ahead
+};
+
+// Every rule an upload must pass, shared by the page's check before sending and
+// by the upload itself.
+static UploadTarget ResolveUpload(const std::string& query, uint64_t size, bool overwrite)
+{
+	UploadTarget t;
+	std::string sys = GetQueryParam(query, "system");
+	if (sys.empty()) sys = GetQueryParam(query, "target");
+	const std::string name = WebAdminSanitizeFilename(GetQueryParam(query, "filename"));
+	if (name.empty()) { t.error = "invalid_name"; return t; }
+	if (!WebAdminIsAllowedUploadExtension(name)) { t.error = "unsupported_type"; return t; }
+	if (IsPortsSystem(sys)) { t.error = "invalid_system"; return t; }
+	if (sys == "bios")
+	{
+		const std::string sub = WebAdminBiosSubdirFor(name);
+		if (!sub.empty()) sys += "/" + sub;
+	}
+	std::string dir;
+	if (!WebAdminResolveFolder(sys, GetQueryParam(query, "folder"), dir)) { t.error = "invalid_system"; return t; }
+	t.dir = fs::path(dir);
+	t.dest = t.dir / name;
+	t.shown = t.dir.generic_string();
+	if (size == 0) { t.error = "empty_file"; return t; }
+	if (size > kMaxUploadBytes) { t.status = "413 Payload Too Large"; t.error = "file_too_large"; return t; }
+
+	std::error_code ec;
+	fs::path probe = t.dir;
+	while (!fs::exists(probe, ec) && probe.has_parent_path()) probe = probe.parent_path();
+	if (probe.empty()) probe = ".";
+	const fs::space_info sp = fs::space(probe, ec);
+	if (!ec && sp.available < size + 64ull * 1024 * 1024)
+	{
+		t.status = "507 Insufficient Storage";
+		t.error = "no_space";
+		return t;
+	}
+	if (!overwrite && fs::exists(t.dest, ec)) { t.status = "409 Conflict"; t.error = "exists"; }
+	return t;
+}
+
+// Streams the file to disk next to its final name and renames it at the end, so
+// a dropped connection never leaves half a game behind nor destroys the old one.
+static void ReceiveUpload(WebSocketHandle cli, const std::string& query, const std::string& first, uint64_t size)
+{
+	auto refuse = [&](const char* status, const std::string& err) {
+		SendRejectAndDrain(cli, status, "{\"error\":" + JsonQuote(err) + "}");
+	};
+	const bool overwrite = GetQueryParam(query, "overwrite") == "1";
+	UploadTarget t = ResolveUpload(query, size, overwrite);
+	if (!t.error.empty()) { refuse(t.status, t.error); return; }
+
+#ifdef _WIN32
+	DWORD idle = 30000;
+#else
+	timeval idle{ 30, 0 };
+#endif
+	setsockopt(cli, SOL_SOCKET, SO_RCVTIMEO, (const char*)&idle, sizeof(idle));
+
+	// Enough of the start to recognise the content before creating anything
+	std::string head = first;
+	std::vector<char> chunk(256 * 1024);
+	const size_t need = (size_t)std::min<uint64_t>(size, 64);
+	while (head.size() < need)
+	{
+		int n = recv(cli, chunk.data(), (int)chunk.size(), 0);
+		if (n <= 0) { refuse("400 Bad Request", "incomplete_request"); return; }
+		head.append(chunk.data(), (size_t)n);
+	}
+	if (head.size() > size) head.resize((size_t)size);
+	const std::string name = t.dest.filename().string();
+	if (!WebAdminValidateMagicAndContent(name, (const uint8_t*)head.data(), std::min<size_t>(head.size(), 4096)))
+	{
+		refuse("400 Bad Request", "invalid_content");
+		return;
+	}
+
+	std::error_code ec;
+	fs::create_directories(t.dir, ec);
+	const fs::path part = t.dir / ("." + RandomHexToken(8) + ".part");
+	bool ok = true, complete = false;
+	{
+		std::ofstream out(part, std::ios::binary | std::ios::trunc);
+		out.write(head.data(), (std::streamsize)head.size());
+		uint64_t got = head.size();
+		while (out && got < size && g_web_running.load())
+		{
+			int n = recv(cli, chunk.data(), (int)std::min<uint64_t>(chunk.size(), size - got), 0);
+			if (n <= 0) break;
+			out.write(chunk.data(), n);
+			got += (uint64_t)n;
+		}
+		out.flush();
+		ok = (bool)out;
+		complete = got == size;
+	}
+	if (ok && complete)
+	{
+		// Someone else may have sent the same name meanwhile
+		if (!overwrite && fs::exists(t.dest, ec))
+		{
+			fs::remove(part, ec);
+			SendHttpResponse(cli, "409 Conflict", "application/json", "{\"error\":\"exists\"}");
+			return;
+		}
+		fs::rename(part, t.dest, ec);
+		ok = !ec;
+	}
+	if (!ok || !complete)
+	{
+		fs::remove(part, ec);
+		refuse(ok ? "400 Bad Request" : "500 Internal Server Error", ok ? "incomplete_request" : "write_failed");
+		return;
+	}
+	CoreSetToast(Tr("ARQUIVO RECEBIDO VIA WI-FI!", "FILE RECEIVED OVER WI-FI!"), 150);
+	SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true,\"dest\":" + JsonQuote(t.shown) + "}");
+}
+
 static void HandleClientConnection(
 #ifdef _WIN32
 	SOCKET cli
@@ -2686,10 +3552,8 @@ static void HandleClientConnection(
 #endif
 )
 {
-	// One connection is served at a time, on the thread WebAdminStop() joins. A
-	// device that connected and sent nothing used to hold recv() forever: the
-	// panel stopped answering and closing the app hung. An idle connection now
-	// gets 10 s, a whole request 3 min (a 64 MB ROM over slow Wi-Fi).
+	// Runs on its own thread, one per connection. A device that connects and says
+	// nothing is dropped after 10 s and holds up nobody else.
 #ifdef _WIN32
 	DWORD io_timeout = 10000;
 #else
@@ -2701,7 +3565,7 @@ static void HandleClientConnection(
 	int no_sigpipe = 1;
 	setsockopt(cli, SOL_SOCKET, SO_NOSIGPIPE, (const char*)&no_sigpipe, sizeof(no_sigpipe));
 #endif
-	const int64_t request_deadline = (int64_t)time(NULL) + 180;
+	const int64_t request_deadline = (int64_t)time(NULL) + 60;
 
 	std::string req;
 	req.reserve(8192);
@@ -2709,9 +3573,9 @@ static void HandleClientConnection(
 	size_t header_end = std::string::npos;
 	size_t content_len = 0;
 	constexpr size_t kMaxHeaderBytes = 16u * 1024u;
-	constexpr size_t kMaxUnauthBodyBytes = 16u * 1024u;
+	constexpr long long kMaxBodyBytes = 16 * 1024; // every request but an upload is a small JSON
 
-	while (req.size() < 65u * 1024u * 1024u && g_web_running.load())
+	while (g_web_running.load())
 	{
 		if ((int64_t)time(NULL) > request_deadline) return;
 		int n = recv(cli, chunk, sizeof(chunk), 0);
@@ -2739,30 +3603,37 @@ static void HandleClientConnection(
 						SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_content_length\"}");
 						return;
 					}
-					if (parsed > 64LL * 1024LL * 1024LL)
+					const std::string first_line = hdrs_preview.substr(0, hdrs_preview.find("\r\n"));
+					if (first_line.rfind("POST /api/upload?", 0) == 0)
 					{
-						SendRejectAndDrain(cli, "413 Payload Too Large", "{\"error\":\"file_too_large\"}");
-						return;
-					}
-					content_len = (size_t)parsed;
-					// Enforce auth BEFORE buffering large (>16 KB) request bodies to prevent unauth 64 MB RAM DoS
-					if (content_len > kMaxUnauthBodyBytes)
-					{
-						std::string pre_sid = ExtractCookieSid(hdrs_preview);
-						bool pre_ok = false;
-						if (!pre_sid.empty())
-						{
-							std::lock_guard<std::mutex> lk(g_web_mutex);
-							auto it = g_sessions.find(pre_sid);
-							if (it != g_sessions.end() && (int64_t)time(NULL) < it->second.expires_utc)
-								pre_ok = true;
-						}
-						if (!pre_ok)
+						// Log in first, read later: nobody without a session gets to
+						// make this side take in a large body.
+						WebSession up;
+						if (!AuthenticateRequest(hdrs_preview, up))
 						{
 							SendRejectAndDrain(cli, "401 Unauthorized", "{\"error\":\"unauthorized\"}");
 							return;
 						}
+						if (!ConstantTimeEquals(ExtractHeaderValue(hdrs_preview, "X-CSRF-Token"), up.csrf_token))
+						{
+							SendRejectAndDrain(cli, "403 Forbidden", "{\"error\":\"csrf_invalid\"}");
+							return;
+						}
+						const size_t q = first_line.find('?') + 1;
+						const size_t q_end = first_line.find(' ', q);
+						ReceiveUpload(cli, first_line.substr(q, q_end == std::string::npos ? q_end : q_end - q),
+							req.substr(header_end + 4), (uint64_t)parsed);
+						return;
 					}
+					if (parsed > kMaxBodyBytes)
+					{
+						WebSession any;
+						const bool known = AuthenticateRequest(hdrs_preview, any);
+						SendRejectAndDrain(cli, known ? "413 Payload Too Large" : "401 Unauthorized",
+							known ? "{\"error\":\"file_too_large\"}" : "{\"error\":\"unauthorized\"}");
+						return;
+					}
+					content_len = (size_t)parsed;
 				}
 			}
 		}
@@ -2817,32 +3688,32 @@ static void HandleClientConnection(
 	{
 		std::string nonce = RandomHexToken(12);
 		std::string html = BuildEmbeddedSpaHtml(nonce);
-		SendHttpResponse(cli, "200 OK", "text/html; charset=utf-8", html, "", nonce);
+		// Renews the browser's side of the trust period on each visit
+		std::string renew;
+		{
+			std::lock_guard<std::mutex> lk(g_web_mutex);
+			if (TrustedDevice* dev = FindDeviceLocked(headers))
+				renew = DeviceCookieHeader(ExtractCookie(headers, "karamelo_dev"), dev->days);
+		}
+		SendHttpResponse(cli, "200 OK", "text/html; charset=utf-8", html, renew, nonce);
 		return;
 	}
 
 	if (method == "POST" && path == "/api/login")
 	{
-		int64_t now_utc = (int64_t)time(NULL);
-		std::string expected_pin;
-		{
-			std::lock_guard<std::mutex> lk(g_web_mutex);
-			if (now_utc < g_lockout_until_utc)
-			{
-				SendHttpResponse(cli, "429 Too Many Requests", "application/json", "{\"error\":\"rate_limited\"}");
-				return;
-			}
-			expected_pin = g_web_pin;
-		}
-
+		const int64_t now_utc = (int64_t)time(NULL);
 		JsonValue jv;
 		std::string err;
 		std::string user_pin;
+		int trust_days = 0;
 		if (JsonParse(body, jv, err) && jv.type == JsonValue::Object)
 		{
 			const JsonValue* pv = jv.Find("pin");
 			if (pv && pv->type == JsonValue::String)
 				user_pin = pv->str;
+			const JsonValue* tv = jv.Find("trust_days");
+			if (tv && tv->type == JsonValue::Number && tv->number >= 1 && tv->number <= 90)
+				trust_days = (int)tv->number;
 		}
 		else if (body.rfind("pin=", 0) == 0)
 		{
@@ -2851,21 +3722,11 @@ static void HandleClientConnection(
 				user_pin.pop_back();
 		}
 
-		if (!ConstantTimeEquals(user_pin, expected_pin))
+		const char* bad_status = nullptr;
+		std::string bad_json;
+		if (!CheckPin(user_pin, bad_status, bad_json))
 		{
-			std::lock_guard<std::mutex> lk(g_web_mutex);
-			// A 4-digit PIN is only as good as this limit. A fixed 60 s per 5
-			// tries still falls to a script overnight, so each lockout doubles,
-			// up to an hour, until someone gets it right.
-			g_failed_login_count++;
-			if (g_failed_login_count >= 5)
-			{
-				int64_t wait = (int64_t)60 << (g_lockout_rounds < 6 ? g_lockout_rounds : 6);
-				g_lockout_rounds++;
-				g_lockout_until_utc = now_utc + wait;
-				g_failed_login_count = 0;
-			}
-			SendHttpResponse(cli, "401 Unauthorized", "application/json", "{\"error\":\"invalid_pin\"}");
+			SendHttpResponse(cli, bad_status, "application/json", bad_json);
 			return;
 		}
 
@@ -2878,47 +3739,67 @@ static void HandleClientConnection(
 			return;
 		}
 		sess.expires_utc = now_utc + 1800; // 30-min expiration
+		sess.pin_verified_utc = now_utc;
 
+		std::string cookies;
+		bool trusted = false;
+		if (trust_days > 0)
+		{
+			const std::string key = RandomHexToken(32);
+			TrustedDevice d;
+			d.id = RandomHexToken(8);
+			d.name = DeviceNameFromUserAgent(ExtractHeaderValue(headers, "User-Agent"));
+			d.days = trust_days;
+			d.last_used_utc = now_utc;
+			if (!key.empty() && !d.id.empty())
+			{
+				d.key_hash = CloudSyncComputeSha256Bytes((const uint8_t*)key.data(), key.size());
+				std::lock_guard<std::mutex> lk(g_web_mutex);
+				LoadDevicesLocked();
+				// The same browser trusted again replaces its old entry
+				if (TrustedDevice* old = FindDeviceLocked(headers))
+				{
+					const std::string old_id = old->id;
+					ForgetDeviceLocked(old_id);
+				}
+				if (g_devices.size() >= kMaxTrustedDevices)
+				{
+					auto oldest = std::min_element(g_devices.begin(), g_devices.end(),
+						[](const TrustedDevice& a, const TrustedDevice& b) { return a.last_used_utc < b.last_used_utc; });
+					const std::string old_id = oldest->id;
+					ForgetDeviceLocked(old_id);
+				}
+				g_devices.push_back(d);
+				if (SaveDevicesLocked())
+				{
+					trusted = true;
+					sess.via_device = true;
+					g_device_sessions[d.id] = sess;
+					cookies = DeviceCookieHeader(d.id + "." + key, trust_days) +
+						"Set-Cookie: karamelo_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\n";
+				}
+				else
+					g_devices.pop_back(); // could not be remembered: fall back to a normal session
+			}
+		}
+		if (!trusted)
 		{
 			std::lock_guard<std::mutex> lk(g_web_mutex);
-			g_failed_login_count = 0;
-			g_lockout_rounds = 0;
 			for (auto it = g_sessions.begin(); it != g_sessions.end();)
 				it = (it->second.expires_utc <= now_utc) ? g_sessions.erase(it) : std::next(it);
 			g_sessions[sess.session_id] = sess;
+			cookies = "Set-Cookie: karamelo_sid=" + sess.session_id + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=1800\r\n";
 		}
 
-		std::string cookie_hdr = "Set-Cookie: karamelo_sid=" + sess.session_id + "; HttpOnly; SameSite=Strict; Path=/; Max-Age=1800\r\n";
-		std::string resp_json = "{\"ok\":true,\"csrf_token\":" + JsonQuote(sess.csrf_token) + "}";
-		SendHttpResponse(cli, "200 OK", "application/json", resp_json, cookie_hdr);
+		std::string resp_json = "{\"ok\":true,\"csrf_token\":" + JsonQuote(sess.csrf_token) +
+			",\"trusted\":" + (trusted ? "true" : "false") + "}";
+		SendHttpResponse(cli, "200 OK", "application/json", resp_json, cookies);
 		return;
 	}
 
 	// Authenticate session for all protected endpoints
-	std::string sid = ExtractCookieSid(headers);
 	WebSession active_sess;
-	bool session_valid = false;
-	int64_t now_utc = (int64_t)time(NULL);
-	if (!sid.empty())
-	{
-		std::lock_guard<std::mutex> lk(g_web_mutex);
-		auto it = g_sessions.find(sid);
-		if (it != g_sessions.end())
-		{
-			if (now_utc < it->second.expires_utc)
-			{
-				it->second.expires_utc = now_utc + 1800;
-				active_sess = it->second;
-				session_valid = true;
-			}
-			else
-			{
-				g_sessions.erase(it);
-			}
-		}
-	}
-
-	if (!session_valid)
+	if (!AuthenticateRequest(headers, active_sess))
 	{
 		SendHttpResponse(cli, "401 Unauthorized", "application/json", "{\"error\":\"unauthorized\"}");
 		return;
@@ -2939,10 +3820,43 @@ static void HandleClientConnection(
 	{
 		{
 			std::lock_guard<std::mutex> lk(g_web_mutex);
-			g_sessions.erase(sid);
+			g_sessions.erase(ExtractCookie(headers, "karamelo_sid"));
+			// "Sair" on a trusted device also ends the trust
+			if (TrustedDevice* dev = FindDeviceLocked(headers))
+			{
+				const std::string id = dev->id;
+				ForgetDeviceLocked(id);
+			}
 		}
-		std::string clear_cookie = "Set-Cookie: karamelo_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\n";
+		std::string clear_cookie = "Set-Cookie: karamelo_sid=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0\r\n"
+			+ DeviceCookieHeader("", 0);
 		SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true}", clear_cookie);
+		return;
+	}
+
+	// A trusted device types the PIN again before deleting anything
+	if (method == "POST" && path == "/api/confirm-pin")
+	{
+		JsonValue jv;
+		std::string err, typed;
+		if (JsonParse(body, jv, err))
+			if (const JsonValue* pv = jv.Find("pin"))
+				if (pv->type == JsonValue::String) typed = pv->str;
+		const char* bad_status = nullptr;
+		std::string bad_json;
+		if (!CheckPin(typed, bad_status, bad_json))
+		{
+			SendHttpResponse(cli, bad_status, "application/json", bad_json);
+			return;
+		}
+		{
+			std::lock_guard<std::mutex> lk(g_web_mutex);
+			auto& pool = active_sess.via_device ? g_device_sessions : g_sessions;
+			for (auto& kv : pool)
+				if (kv.second.csrf_token == active_sess.csrf_token)
+					kv.second.pin_verified_utc = (int64_t)time(NULL);
+		}
+		SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true}");
 		return;
 	}
 
@@ -3226,52 +4140,94 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 	if (method == "GET" && path == "/api/roms")
 	{
 		std::string sys = GetQueryParam(query, "system");
-		std::string roms_json = WebAdminBuildRomsJson(sys);
+		std::string roms_json = WebAdminBuildRomsJson(sys, GetQueryParam(query, "folder"));
 		SendHttpResponse(cli, "200 OK", "application/json", roms_json);
+		return;
+	}
+
+	// What a deletion would take, for the page to show before asking
+	if (method == "GET" && path == "/api/roms/related")
+	{
+		const std::string fn = GetQueryParam(query, "filename");
+		std::string dir;
+		if (!WebAdminResolveFolder(GetQueryParam(query, "system"), GetQueryParam(query, "folder"), dir) || !IsSafePathComponent(fn))
+		{
+			SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_name\"}");
+			return;
+		}
+		std::ostringstream ss;
+		ss << "{\"files\":[";
+		bool first = true;
+		for (const auto& c : WebAdminDiscCompanions(dir, fn))
+		{
+			std::error_code ec;
+			const uint64_t sz = (uint64_t)fs::file_size(fs::path(dir) / c, ec);
+			ss << (first ? "" : ",") << "{\"name\":" << JsonQuote(c) << ",\"size_str\":" << JsonQuote(ec ? "" : FormatBytes(sz)) << "}";
+			first = false;
+		}
+		ss << "],\"pin_required\":"
+		   << (active_sess.via_device && (int64_t)time(NULL) - active_sess.pin_verified_utc >= 600 ? "true" : "false") << "}";
+		SendHttpResponse(cli, "200 OK", "application/json", ss.str());
 		return;
 	}
 
 	if (method == "POST" && path == "/api/roms/delete")
 	{
+		if (active_sess.via_device && (int64_t)time(NULL) - active_sess.pin_verified_utc >= 600)
+		{
+			SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"pin_required\"}");
+			return;
+		}
 		JsonValue jv;
 		std::string err;
-		std::string sys, fn;
+		std::string sys, folder, fn;
+		bool companions = false;
 		if (JsonParse(body, jv, err) && jv.type == JsonValue::Object)
 		{
 			const JsonValue* sv = jv.Find("system");
 			if (sv && sv->type == JsonValue::String) sys = sv->str;
+			const JsonValue* dv = jv.Find("folder");
+			if (dv && dv->type == JsonValue::String) folder = dv->str;
 			const JsonValue* fv = jv.Find("filename");
 			if (fv && fv->type == JsonValue::String) fn = fv->str;
+			const JsonValue* cv = jv.Find("companions");
+			if (cv && cv->type == JsonValue::Bool) companions = cv->boolean;
 		}
 
-		std::string safe_fn = WebAdminSanitizeFilename(fn);
-		if (!WebAdminIsAllowedTargetSystem(sys) || safe_fn.empty() || !WebAdminIsAllowedUploadExtension(safe_fn))
+		std::string dir;
+		if (sys.rfind("bios", 0) == 0 || IsPortsSystem(sys) ||
+		    !WebAdminResolveFolder(sys, folder, dir) || !IsSafePathComponent(fn))
 		{
-			SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_delete_params\"}");
+			SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_name\"}");
 			return;
 		}
 
-		fs::path dir = ResolveSystemRomDir(sys);
-		std::error_code ec1, ec2, ec;
-		fs::path canonical_dir = fs::weakly_canonical(dir, ec1);
-		fs::path target = fs::weakly_canonical(dir / safe_fn, ec2);
-		std::string dir_prefix = canonical_dir.string();
-		if (!dir_prefix.empty() && dir_prefix.back() != '/' && dir_prefix.back() != '\\')
-			dir_prefix.push_back((char)fs::path::preferred_separator);
-		if (ec1 || ec2 || dir_prefix.empty() || target.string().rfind(dir_prefix, 0) != 0)
-		{
-			SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"path_boundary_violation\"}");
-			return;
-		}
-		if (fs::is_regular_file(target, ec))
-		{
-			fs::remove(target, ec);
-			SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true}");
-		}
-		else
+		std::error_code ec;
+		const fs::path target = fs::path(dir) / fn;
+		if (!fs::is_regular_file(target, ec))
 		{
 			SendHttpResponse(cli, "404 Not Found", "application/json", "{\"error\":\"file_not_found\"}");
+			return;
 		}
+		// Only what the list shows as a game
+		if (!IsValidRomEntry(fs::directory_entry(target, ec), false))
+		{
+			SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"unsupported_type\"}");
+			return;
+		}
+
+		std::vector<std::string> extra;
+		if (companions) extra = WebAdminDiscCompanions(dir, fn);
+		// Tracks first: if one is in use, the sheet stays and the game still works
+		// or can be deleted again.
+		std::string stuck;
+		for (const auto& c : extra)
+			if (!fs::remove(fs::path(dir) / c, ec) && ec) { stuck = c; break; }
+		if (stuck.empty() && !fs::remove(target, ec) && ec) stuck = fn;
+		if (!stuck.empty())
+			SendHttpResponse(cli, "409 Conflict", "application/json", "{\"error\":\"in_use\",\"file\":" + JsonQuote(stuck) + "}");
+		else
+			SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true,\"deleted\":" + std::to_string(extra.size() + 1) + "}");
 		return;
 	}
 
@@ -3300,13 +4256,13 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 		}
 		else if (action == "save")
 		{
-			if (g_hooks.save_state) g_hooks.save_state(0);
-			CoreSetToast(Tr("ESTADO SALVO (SLOT 0)", "STATE SAVED (SLOT 0)"), 120);
+			if (g_hooks.save_state) g_hooks.save_state(g_hooks.get_slot ? g_hooks.get_slot() : 0);
+			CoreSetToast(Tr("ESTADO SALVO", "STATE SAVED"), 120);
 		}
 		else if (action == "load")
 		{
-			if (g_hooks.load_state) g_hooks.load_state(0);
-			CoreSetToast(Tr("ESTADO CARREGADO (SLOT 0)", "STATE LOADED (SLOT 0)"), 120);
+			if (g_hooks.load_state) g_hooks.load_state(g_hooks.get_slot ? g_hooks.get_slot() : 0);
+			CoreSetToast(Tr("ESTADO CARREGADO", "STATE LOADED"), 120);
 		}
 		else if (action == "save_slot")
 		{
@@ -3342,6 +4298,10 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 			int v = atoi(param.c_str());
 			if (v >= 0 && v <= 100 && g_hooks.set_volume) g_hooks.set_volume(v);
 		}
+		else if (action == "mute")
+		{
+			if (g_hooks.set_mute) g_hooks.set_mute(!(g_hooks.get_mute && g_hooks.get_mute()));
+		}
 		else if (action == "menu_key")
 		{
 			if (g_hooks.process_key)
@@ -3358,97 +4318,94 @@ if (method == "GET" && (path == "/api/bios" || path == "/api/bios-audit"))
 		}
 		else if (action == "launch")
 		{
-			if (!param.empty() && g_hooks.launch_game)
+			const std::string game = WebAdminResolveLaunchPath(param);
+			if (game.empty())
 			{
-				// Restrict remote launch to paths inside roms/, app/roms/, ports/, or app/ports/
-				std::error_code lec;
-				fs::path req_path = fs::weakly_canonical(fs::path(param), lec);
-				bool allowed = false;
-				if (!lec && !req_path.empty())
-				{
-					std::string req_str = req_path.string();
-					const char* allowed_roots[] = { "roms", "app/roms", "ports", "app/ports" };
-					for (const char* r : allowed_roots)
-					{
-						std::error_code rec;
-						fs::path rp = fs::weakly_canonical(fs::path(r), rec);
-						if (rec || rp.empty()) continue;
-						std::string prefix = rp.string();
-						if (prefix.back() != '/' && prefix.back() != '\\')
-							prefix.push_back((char)fs::path::preferred_separator);
-						if (req_str.rfind(prefix, 0) == 0) { allowed = true; break; }
-					}
-				}
-				if (!allowed)
-				{
-					SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"launch_path_not_allowed\"}");
-					return;
-				}
-				g_hooks.launch_game(req_path.string());
+				SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"launch_path_not_allowed\"}");
+				return;
 			}
+			if (g_hooks.launch_game) g_hooks.launch_game(game);
 		}
 
 		SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true}");
 		return;
 	}
 
-	if (method == "POST" && path == "/api/upload")
+	// Asked before sending: a refusal after 4 GB of upload helps nobody
+	if (method == "GET" && path == "/api/upload/check")
 	{
-		std::string sys_dir = GetQueryParam(query, "system");
-		if (sys_dir.empty()) sys_dir = GetQueryParam(query, "target");
-		std::string raw_fn = GetQueryParam(query, "filename");
-		std::string safe_fn = WebAdminSanitizeFilename(raw_fn);
-
-		if (!WebAdminIsAllowedTargetSystem(sys_dir) ||
-		    safe_fn.empty() ||
-		    !WebAdminValidateMagicAndContent(safe_fn, (const uint8_t*)body.data(), body.size()))
-		{
-			SendHttpResponse(cli, "400 Bad Request", "application/json", "{\"error\":\"invalid_upload_parameters\"}");
-			return;
-		}
-
-		std::error_code ec;
-		fs::path target_root = (sys_dir.rfind("bios", 0) == 0)
-			? fs::path(sys_dir)
-			: ResolveSystemRomDir(sys_dir);
-		fs::create_directories(target_root, ec);
-
-		std::error_code ec1, ec2;
-		fs::path canonical_root = fs::weakly_canonical(target_root, ec1);
-		fs::path canonical_dest = fs::weakly_canonical(target_root / safe_fn, ec2);
-		std::string root_prefix = canonical_root.string();
-		if (!root_prefix.empty() && root_prefix.back() != '/' && root_prefix.back() != '\\')
-			root_prefix.push_back((char)fs::path::preferred_separator);
-
-		std::string dest_str = canonical_dest.string();
-		if (ec1 || ec2 || root_prefix.empty() || dest_str.rfind(root_prefix, 0) != 0)
-		{
-			SendHttpResponse(cli, "403 Forbidden", "application/json", "{\"error\":\"path_boundary_violation\"}");
-			return;
-		}
-
-		FILE* f = fopen(dest_str.c_str(), "wb");
-		if (!f)
-		{
-			SendHttpResponse(cli, "500 Internal Server Error", "application/json", "{\"error\":\"write_failed\"}");
-			return;
-		}
-		size_t written = fwrite(body.data(), 1, body.size(), f);
-		fclose(f);
-
-		if (written != body.size())
-		{
-			fs::remove(canonical_dest, ec);
-			SendHttpResponse(cli, "500 Internal Server Error", "application/json", "{\"error\":\"incomplete_write\"}");
-			return;
-		}
-
-		CoreSetToast(Tr("ARQUIVO RECEBIDO VIA WI-FI!", "FILE RECEIVED OVER WI-FI!"), 150);
-		SendHttpResponse(cli, "200 OK", "application/json", "{\"ok\":true}");
+		const uint64_t size = (uint64_t)strtoull(GetQueryParam(query, "size").c_str(), nullptr, 10);
+		UploadTarget t = ResolveUpload(query, size, false);
+		SendHttpResponse(cli, "200 OK", "application/json",
+			"{\"error\":" + JsonQuote(t.error) + ",\"dest\":" + JsonQuote(t.shown) + "}");
 		return;
 	}
 
 	SendHttpResponse(cli, "404 Not Found", "application/json", "{\"error\":\"not_found\"}");
+}
+
+// One thread per connection, so an idle phone or a long upload does not freeze
+// the panel for everyone else.
+struct WebConnection
+{
+	WebSocketHandle   sock;
+	bool              closed = false;   // under g_conn_mutex
+	std::atomic<bool> done{ false };
+	std::thread       thread;
+};
+static std::mutex g_conn_mutex;
+static std::list<std::shared_ptr<WebConnection>> g_connections; // touched by the listen thread, then by Stop
+static constexpr size_t kMaxConnections = 32;
+
+static void CloseWebSocket(WebSocketHandle s)
+{
+#ifdef _WIN32
+	closesocket(s);
+#else
+	close(s);
+#endif
+}
+
+static void ReapConnections()
+{
+	for (auto it = g_connections.begin(); it != g_connections.end();)
+	{
+		if (!(*it)->done.load()) { ++it; continue; }
+		if ((*it)->thread.joinable()) (*it)->thread.join();
+		it = g_connections.erase(it);
+	}
+}
+
+static void ServeConnection(WebSocketHandle cli)
+{
+	ReapConnections();
+	if (g_connections.size() >= kMaxConnections)
+	{
+		CloseWebSocket(cli);
+		return;
+	}
+	auto conn = std::make_shared<WebConnection>();
+	conn->sock = cli;
+	try
+	{
+		conn->thread = std::thread([conn]()
+		{
+			// Nothing a request does may take the whole app down
+			try { HandleClientConnection(conn->sock); } catch (...) {}
+			{
+				std::lock_guard<std::mutex> lk(g_conn_mutex);
+				conn->closed = true;
+				CloseWebSocket(conn->sock);
+			}
+			conn->done.store(true);
+		});
+	}
+	catch (...)
+	{
+		CloseWebSocket(cli);
+		return;
+	}
+	g_connections.push_back(conn);
 }
 
 void WebAdminInit()
@@ -3552,7 +4509,7 @@ bool WebAdminStart(int port, bool loopback_only)
 			FD_SET(g_listen_sock, &fds);
 			timeval tv{ 0, 250000 }; // 250ms poll slice
 			int sel = select((int)g_listen_sock + 1, &fds, NULL, NULL, &tv);
-			if (sel <= 0 || !g_web_running.load()) continue;
+			if (sel <= 0 || !g_web_running.load()) { ReapConnections(); continue; }
 
 			sockaddr_in cli_addr{};
 			socklen_t cli_len = sizeof(cli_addr);
@@ -3562,12 +4519,7 @@ bool WebAdminStart(int port, bool loopback_only)
 #else
 			if (cli < 0) continue;
 #endif
-			HandleClientConnection(cli);
-#ifdef _WIN32
-			closesocket(cli);
-#else
-			close(cli);
-#endif
+			ServeConnection(cli);
 		}
 	});
 
@@ -3584,6 +4536,25 @@ void WebAdminStop()
 	// the stack). The select() slice is 250ms so join() returns promptly.
 	if (g_web_thread.joinable())
 		g_web_thread.join();
+
+	// Wake whoever is still waiting on the network, then wait for them to leave
+	{
+		std::lock_guard<std::mutex> lk(g_conn_mutex);
+		for (auto& c : g_connections)
+#ifdef _WIN32
+			if (!c->closed)
+			{
+				// shutdown() alone does not wake a recv() already waiting on Windows
+				shutdown(c->sock, SD_BOTH);
+				CancelIoEx((HANDLE)c->sock, NULL);
+			}
+#else
+			if (!c->closed) shutdown(c->sock, SHUT_RDWR);
+#endif
+	}
+	for (auto& c : g_connections)
+		if (c->thread.joinable()) c->thread.join();
+	g_connections.clear();
 
 #ifdef _WIN32
 	if (g_listen_sock != INVALID_SOCKET)

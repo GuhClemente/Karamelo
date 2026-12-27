@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <string>
 #include <vector>
+#include <utility>
 
 // =============================================================
 // Karamelo Local Web Admin (Wi-Fi / LAN HTTP Server)
@@ -23,6 +24,18 @@ struct BiosAuditItem
 	bool        required = true;
 	bool        present = false;
 	uint64_t    size_bytes = 0;
+	// "ok" (known dump), "unchecked" (no checksum published), "different" (another
+	// dump, or a damaged file), "misplaced" (loose in bios/, the core will not see
+	// it) or "missing"
+	std::string state = "missing";
+};
+
+struct WebTrustedDeviceInfo
+{
+	std::string id;
+	std::string name;
+	int         days = 0;
+	int64_t     last_used_utc = 0;
 };
 
 // Lifecycle
@@ -41,6 +54,12 @@ void        WebAdminOpenInBrowser();
 // PIN Security
 const char* WebAdminGetPin();
 void        WebAdminRegeneratePin();
+
+// Devices allowed in without the PIN
+std::vector<WebTrustedDeviceInfo> WebAdminGetTrustedDevices();
+void        WebAdminForgetDevice(const std::string& id);
+void        WebAdminForgetAllDevices();
+void        WebAdminSetDeviceStorePath(const std::string& path); // for tests
 
 // Runtime Subsystem Hooks (Decoupled from Core/Menu for Clean Architecture & Unit Tests)
 struct WebAdminHooks {
@@ -91,6 +110,7 @@ struct WebAdminHooks {
 	void        (*set_all_systems_visible)(bool visible) = nullptr;
 	void        (*hide_empty_systems)() = nullptr;
 	void        (*hide_category)(const char* category) = nullptr;
+	std::vector<std::pair<std::string, std::string>> (*get_installed_ports)() = nullptr; // id, name
 };
 
 void        WebAdminRegisterHooks(const WebAdminHooks& hooks);
@@ -100,6 +120,10 @@ std::string                WebAdminSanitizeFilename(const std::string& raw_filen
 bool                       WebAdminIsAllowedTargetSystem(const std::string& system_dir);
 bool                       WebAdminIsAllowedUploadExtension(const std::string& filename);
 bool                       WebAdminValidateMagicAndContent(const std::string& filename, const uint8_t* data, size_t len);
+bool                       WebAdminResolveFolder(const std::string& system_dir, const std::string& rel, std::string& out);
+std::string                WebAdminResolveLaunchPath(const std::string& param);
+std::vector<std::string>   WebAdminDiscCompanions(const std::string& dir, const std::string& filename);
+std::string                WebAdminBiosSubdirFor(const std::string& filename);
 std::vector<BiosAuditItem> WebAdminRunBiosAudit(const std::string& bios_root_dir = "");
 std::string                WebAdminBuildBiosAuditJson(const std::string& bios_root_dir = "");
 

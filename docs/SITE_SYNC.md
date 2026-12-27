@@ -1865,7 +1865,7 @@ O Karamelo agora conta com o **Karamelo Studio**, um centro de controle e gerenc
    - **Status em Tempo Real**: Mostra o jogo atualmente em execução, motor core Libretro ativo e estado de navegação (atualizado a cada 2,5 segundos via polling assíncrono).
    - **D-Pad Virtual Touch**: Direcionais táteis (Cima, Baixo, Esquerda, Direita, OK central), botões de ação `[ A / SELECIONAR ]`, `[ B / VOLTAR ]` e `[ MENU OSD (F1) ]` para navegar na TV sentado no sofá pelo celular.
    - **Controle Master de Volume & Mudo**: Slider interativo de volume (0% a 100%) e botão de alternância de mudo sincronizados diretamente com o backend de áudio do emulador.
-   - **Atalhos de Ação Rápida**: Pausar/Retomar, Salvar Estado (Slot 0), Carregar Estado (Slot 0), Capturar Tela e Reiniciar Jogo.
+   - **Atalhos de Ação Rápida**: Pausar/Retomar, Salvar Estado e Carregar Estado (no slot escolhido), Capturar Tela e Reiniciar Jogo.
    - **Histórico de Recentes**: Lista dos últimos jogos executados com botão de inicialização imediata no PC (`▶ Iniciar`).
 
 2. **ROMs & Jogos — Web FTP Explorer Visual**:
@@ -1877,7 +1877,7 @@ O Karamelo agora conta com o **Karamelo Studio**, um centro de controle e gerenc
 
 3. **Auditor de BIOS em Tempo Real**:
    - Diagnóstico percentual de integridade (ex: `100% Saudável (20/20 presentes)`).
-   - Verificação automática da presença e tamanho dos 20 arquivos essenciais de BIOS (PlayStation, PS2, Saturn, Dreamcast, Sega CD, PC Engine CD, 3DO, NeoGeo CD, MSX, FM Towns, PC-98, etc.).
+   - Verificação automática da presença, da pasta e do conteúdo (MD5, quando conhecido) de 26 arquivos de BIOS (PlayStation, PS2, Saturn, Dreamcast, Sega CD, PC Engine CD, 3DO, NeoGeo CD, MSX, FM Towns, PC-98, etc.).
    - Zona de envio direto para arrastar e soltar arquivos de BIOS ausentes direto para a pasta do emulador pela rede.
 
 4. **Nuvem & Saves (Google Drive Sync)**:
@@ -3265,9 +3265,14 @@ Novidades para o jogador:
 - **Arquivos próprios dos emuladores no lugar certo.** Saturn (cartucho de memória), Nintendo DS, Amiga, FM Towns, Neo Geo Pocket e MAME gravavam arquivos soltos em `saves/`. Agora ficam em `saves/<Sistema>/`, e os antigos são copiados ao abrir o jogo. Dois zips cujo disco tem o mesmo nome por dentro não dividem mais esses arquivos.
 - **3DS: jogos cifrados em outro disco voltam a abrir.** O Karamelo procurava as chaves na pasta do link, e não em `saves/3DS/Citra/sysdata/`, onde elas ficam.
 - **Netplay: o convidado é reconhecido mesmo com o jogo em outro disco.** Antes aparecia "VOCÊ NÃO TEM O JOGO" para quem guardava os jogos numa pasta ligada.
+- **Karamelo Studio (Web Admin): jogos em pastas e em outro disco.** A aba de jogos agora abre pastas, inclusive as ligadas a outro HD, e joga direto de lá. Antes, a pasta aparecia como um jogo de 0 B.
+- **Karamelo Studio: "Confiar neste aparelho".** Na tela do PIN, o jogador pode marcar a opção e escolher 1, 7, 30 ou 90 dias, contados do último uso. O aparelho entra sem PIN, mesmo depois de reiniciar o Karamelo. Para apagar jogos, o PIN continua sendo pedido. A lista de aparelhos fica em Configurações > Web Admin > Aparelhos Confiáveis, onde dá para remover um ou todos. É para uso em casa: a conexão com o painel não é criptografada, então não recomende em Wi-Fi público.
+- **Karamelo Studio: envio de jogos grandes.** Acabou o limite de 64 MB; o envio grava direto no disco, com progresso real, avisa quando um arquivo é recusado e por quê, e pergunta antes de substituir um jogo de mesmo nome. Se a conexão cair, não sobra arquivo pela metade.
+- **Karamelo Studio: apagar um jogo de CD** leva junto as faixas do disco, mostrando a lista antes.
+- **Karamelo Studio: Auditor de BIOS de verdade.** Confere o conteúdo (MD5) e diz se a BIOS está conferida, é outra versão ou está na pasta errada. Ao enviar, cada BIOS vai para a pasta que o emulador lê.
 - **Alien Trilogy: Enhanced Version** em Ports & Recomp (🪟), descrito na seção 84.
 - **Moto Racer (OpenMotoRacer)** em Ports & Recomp > PC (catálogo `v27`) — [ItsDanik/OpenMotoRacer](https://github.com/ItsDanik/OpenMotoRacer) (GPL-3.0) — 🪟🐧. O Moto Racer de PC (Delphine, 1997) reescrito em C: todas as pistas e motos, treino, corrida e campeonato, música e vozes. O jogador usa a própria cópia do jogo (GOG ou CD de 1997), na pasta `ports/OpenMotoRacer/Moto Racer/`. Sem corrida em rede. No Linux, precisa da SDL2 instalada.
 
 Texto para o campo `notes` do `version.json` (os scripts de empacotamento mantêm o texto da versão anterior, então troque antes do deploy):
 
-> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. Novos ports: Alien Trilogy: Enhanced Version (Windows) e Moto Racer (Windows e Linux; precisa do jogo original).
+> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. Painel web: jogos em pastas e em outro disco, envio de jogos grandes e opção de confiar no aparelho. Novos ports: Alien Trilogy: Enhanced Version (Windows) e Moto Racer (Windows e Linux; precisa do jogo original).
