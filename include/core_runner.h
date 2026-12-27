@@ -35,6 +35,9 @@ void CoreSetHostFocus(bool focused);
 // a pass. Used by --core-selftest --input-probe.
 enum { PROBE_OK = 0, PROBE_LEAK = 1, PROBE_UNTESTED = 2 };
 int CoreRunInputProbe(std::string& report);
+// Types text into the running game with the real keyboard cut off; returns how many
+// characters were pressed. Used by --core-selftest --type-text ("\\n" = Enter).
+int CoreTypeForSelfTest(const std::string& text);
 std::string CoreResolveBinaryPath(const char* dll_or_so_path);
 bool CoreBinaryExists(const char* dll_or_so_path);
 // Video frames the current game has delivered since it loaded (reset on every

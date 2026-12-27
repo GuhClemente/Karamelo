@@ -38,6 +38,7 @@
 #include "core_runner.h"
 #include "menu.h"
 #include "input_map.h"
+#include "core_keyboard.h"
 #include "gamepad_sdl.h"
 #include "archive_helper.h"
 #include "dos_content.h"
@@ -243,6 +244,13 @@ void CoreUseSelfTestSaves() { s_saves_root = "cache/selftest_saves/"; }
 // game loads.
 static volatile bool keyboard_bridge_active = false;
 static volatile bool game_uses_keyboard = false;
+
+// Set by a core that wants each key told to it (see core_keyboard.h). While it is, the
+// keyboard is only a keyboard: the bindings that make it stand in for the pad are off, or
+// typing an "a" would also press a button. Core thread only.
+static CoreKeyboardCallback s_core_key_event = nullptr;
+static CoreKeyboard s_core_keyboard;
+static bool CoreOwnsKeyboard() { return s_core_key_event && NetplayGetState() != NETPLAY_CONNECTED; }
 
 // Which arcade core actually ran a given romset, keyed by the original ROM
 // path. Only ever touched from the core thread, during load. See the comment
@@ -2968,6 +2976,13 @@ static bool CB_Environment(unsigned cmd, void* data)
 		// all. Refusing makes it fall back to the interface we do implement.
 		return false;
 
+	case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK:
+		// DOSBox gets keys no other way. The other computers here read them through
+		// CB_InputState and would get every key twice.
+		if (!data || s_loaded_core_path.find("dosbox") == std::string::npos) return false;
+		s_core_key_event = *(CoreKeyboardCallback*)data;
+		return true;
+
 	case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
 		return true;
 
@@ -3404,6 +3419,7 @@ static bool IsAppKeyboardFocused()
 #endif
 }
 static std::atomic<int>  s_probe_key{ 0 };   // virtual key held by the probe, 0 = none
+static std::atomic<bool> s_probe_shift{ false };
 static std::atomic<long> s_probe_polls{ 0 };
 static std::mutex s_probe_mtx;
 static std::set<std::tuple<unsigned, unsigned, unsigned>> s_probe_hits; // port, device, id
@@ -3419,6 +3435,7 @@ static SHORT ProbeAwareKeyState(int vk)
 	if (s_probe_on.load())
 	{
 		int held = s_probe_key.load();
+		if (vk == VK_LSHIFT && s_probe_shift.load()) return (SHORT)0x8000;
 		return (held != 0 && held == vk) ? (SHORT)0x8000 : (SHORT)0;
 	}
 	return GetAsyncKeyState(vk);
@@ -3556,7 +3573,8 @@ static void PollLocalInput(void)
 	// 2. Keyboard (P1), read from the bindings table so the keys can be
 	// changed in Settings > Controller instead of being compiled in.
 	// Ignored when another process holds foreground focus.
-	if (app_has_focus)
+	const bool key_is_pad = !CoreOwnsKeyboard();
+	if (app_has_focus && key_is_pad)
 	{
 		for (int bind = 0; bind < BIND_COUNT; bind++)
 		{
@@ -3779,7 +3797,7 @@ static void PollLocalInput(void)
 	// Keyboard arrows also nudge mouse for computer adventure games - same
 	// switch, same reason: Space and Enter are fire/start in most games.
 	// Ignored when another window holds foreground focus.
-	if (app_has_focus)
+	if (app_has_focus && key_is_pad)
 	{
 		if (pad_as_mouse)
 		{
@@ -3799,9 +3817,31 @@ static void PollLocalInput(void)
 
 // Polling must not change what a netplay frame plays: this machine's OSD or lost
 // focus cuts the local input short, and the other machine would not know.
+static void SendKeysToCore()
+{
+	if (!s_core_key_event) return;
+	const bool active = CoreOwnsKeyboard() && !OsdIsEnabled() && IsAppKeyboardFocused();
+	static bool was_active = false;
+	if (active && !was_active) s_core_keyboard.SetLayout(InputHostKeyChar);
+	was_active = active;
+
+	static std::vector<CoreKeyEvent> events;
+	s_core_keyboard.Update(active, [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }, events);
+	for (const CoreKeyEvent& e : events)
+	{
+		if (e.down && s_probe_on.load())
+		{
+			std::lock_guard<std::mutex> lk(s_probe_mtx);
+			s_probe_hits.insert({ 0u, (unsigned)RETRO_DEVICE_KEYBOARD, e.key });
+		}
+		s_core_key_event(e.down, e.key, 0, e.modifiers);
+	}
+}
+
 static void CB_InputPoll(void)
 {
 	PollLocalInput();
+	SendKeysToCore();
 	if (s_np_frame_ready)
 	{
 		memset(joypad_buttons, 0, sizeof(joypad_buttons));
@@ -3897,91 +3937,6 @@ void CoreSetPointerDirect(double u, double v, bool pressed)
 	InterlockedExchange(&g_pointer_down, 1);
 }
 
-static int RetroKeyToVK(unsigned id)
-{
-	if (id >= 'a' && id <= 'z') return 'A' + (id - 'a');
-	if (id >= '0' && id <= '9') return '0' + (id - '0');
-	switch (id)
-	{
-	case 8:   return VK_BACK;      // RETROK_BACKSPACE
-	case 9:   return VK_TAB;       // RETROK_TAB
-	case 12:  return VK_CLEAR;     // RETROK_CLEAR
-	case 13:  return VK_RETURN;    // RETROK_RETURN
-	case 19:  return VK_PAUSE;     // RETROK_PAUSE
-	case 27:  return VK_ESCAPE;    // RETROK_ESCAPE
-	case 32:  return VK_SPACE;     // RETROK_SPACE
-	case 39:  return VK_OEM_7;     // RETROK_QUOTE (')
-	case 44:  return VK_OEM_COMMA; // RETROK_COMMA (,)
-	case 45:  return VK_OEM_MINUS; // RETROK_MINUS (-)
-	case 46:  return VK_OEM_PERIOD;// RETROK_PERIOD (.)
-	case 47:  return VK_OEM_2;     // RETROK_SLASH (/)
-	case 59:  return VK_OEM_1;     // RETROK_SEMICOLON (;)
-	case 61:  return VK_OEM_PLUS;  // RETROK_EQUALS (=)
-	case 91:  return VK_OEM_4;     // RETROK_LEFTBRACKET ([)
-	case 92:  return VK_OEM_5;     // RETROK_BACKSLASH (\)
-	case 93:  return VK_OEM_6;     // RETROK_RIGHTBRACKET (])
-	case 96:  return VK_OEM_3;     // RETROK_BACKQUOTE (`)
-	case 127: return VK_DELETE;    // RETROK_DELETE
-
-	// Keypad
-	case 256: return VK_NUMPAD0;
-	case 257: return VK_NUMPAD1;
-	case 258: return VK_NUMPAD2;
-	case 259: return VK_NUMPAD3;
-	case 260: return VK_NUMPAD4;
-	case 261: return VK_NUMPAD5;
-	case 262: return VK_NUMPAD6;
-	case 263: return VK_NUMPAD7;
-	case 264: return VK_NUMPAD8;
-	case 265: return VK_NUMPAD9;
-	case 266: return VK_DECIMAL;
-	case 267: return VK_DIVIDE;
-	case 268: return VK_MULTIPLY;
-	case 269: return VK_SUBTRACT;
-	case 270: return VK_ADD;
-	case 271: return VK_RETURN;
-
-	// Arrows & Navigation
-	case 273: return VK_UP;        // RETROK_UP
-	case 274: return VK_DOWN;      // RETROK_DOWN
-	case 275: return VK_RIGHT;     // RETROK_RIGHT
-	case 276: return VK_LEFT;      // RETROK_LEFT
-	case 277: return VK_INSERT;    // RETROK_INSERT
-	case 278: return VK_HOME;      // RETROK_HOME
-	case 279: return VK_END;       // RETROK_END
-	case 280: return VK_PRIOR;     // RETROK_PAGEUP
-	case 281: return VK_NEXT;      // RETROK_PAGEDOWN
-
-	// Function keys
-	case 282: return VK_F1;
-	case 283: return VK_F2;
-	case 284: return VK_F3;
-	case 285: return VK_F4;
-	case 286: return VK_F5;
-	case 287: return VK_F6;
-	case 288: return VK_F7;
-	case 289: return VK_F8;
-	case 290: return VK_F9;
-	case 291: return VK_F10;
-	case 292: return VK_F11;
-	case 293: return VK_F12;
-
-	// Modifiers
-	case 300: return VK_NUMLOCK;
-	case 301: return VK_CAPITAL;   // RETROK_CAPSLOCK
-	case 302: return VK_SCROLL;
-	case 303: return VK_RSHIFT;
-	case 304: return VK_LSHIFT;
-	case 305: return VK_RCONTROL;
-	case 306: return VK_LCONTROL;
-	case 307: return VK_RMENU;     // RETROK_RALT
-	case 308: return VK_LMENU;     // RETROK_LALT
-	case 311: return VK_LWIN;
-	case 312: return VK_RWIN;
-	default:  return 0;
-	}
-}
-
 static int16_t CB_InputStateRaw(unsigned port, unsigned device, unsigned index, unsigned id)
 {
 	// Only the two pads are shared between the machines. A keyboard or mouse read
@@ -4006,6 +3961,8 @@ static int16_t CB_InputStateRaw(unsigned port, unsigned device, unsigned index, 
 	}
 	else if (device == RETRO_DEVICE_KEYBOARD && port == 0)
 	{
+		// The core checking on a key it was told about: the same answer, nothing else.
+		if (s_core_key_event) return s_core_keyboard.KeyIsDown(id) ? 1 : 0;
 		if (OsdIsEnabled() || !IsAppKeyboardFocused()) return 0;
 		if (id == 27 || id == 293) return 0; // Esc and F12 reserved for frontend OSD
 
@@ -4372,7 +4329,8 @@ int CoreRunInputProbe(std::string& report)
 		// What each kind of press may legitimately become:
 		// - a pad button: that controller's own port, as buttons or the stick
 		//   a D-Pad also drives (plus keystrokes where the keyboard bridge is on);
-		// - a key: player 1's pad (the keyboard layout) and the key itself;
+		// - a key: player 1's pad (the keyboard layout) and the key itself, or only the
+		//   key itself where the core owns the keyboard (DOS);
 		// - a mouse button: the mouse (on whatever port the core put it - FM
 		//   Towns uses player 2's) or the DS touch screen.
 		// Anything else is the same press doing a second thing.
@@ -4387,8 +4345,8 @@ int CoreRunInputProbe(std::string& report)
 				     (device == RETRO_DEVICE_KEYBOARD && keyboard_bridge_active && pr.slot == 0))) ||
 				     (pr.slot == 0 && port == 1 && device == RETRO_DEVICE_JOYPAD && IsC64Core());
 			else if (pr.kind == 1)
-				ok = port == 0 && (device == RETRO_DEVICE_JOYPAD || device == RETRO_DEVICE_ANALOG ||
-				     device == RETRO_DEVICE_KEYBOARD);
+				ok = port == 0 && (device == RETRO_DEVICE_KEYBOARD ||
+				     (!CoreOwnsKeyboard() && (device == RETRO_DEVICE_JOYPAD || device == RETRO_DEVICE_ANALOG)));
 			else
 				ok = device == RETRO_DEVICE_MOUSE || device == RETRO_DEVICE_POINTER || device == RETRO_DEVICE_LIGHTGUN;
 			if (ok) continue;
@@ -4435,6 +4393,36 @@ int CoreRunInputProbe(std::string& report)
 		"; " + std::to_string(tested) + " de " + std::to_string(presses.size()) + " toques testados)\n";
 	if (leaks) return PROBE_LEAK;
 	return tested ? PROBE_OK : PROBE_UNTESTED;
+}
+
+int CoreTypeForSelfTest(const std::string& text)
+{
+	static const char kShifted[]   = "~!@#$%^&*()_+{}|:\"<>?";
+	static const char kUnshifted[] = "`1234567890-=[]\\;',./";
+	XINPUT_STATE idle = {};
+	GamepadSetProbeState(&idle);
+	s_probe_key.store(0);
+	s_probe_on.store(true);
+	ProbeWaitPolls(6, 3000);
+	int typed = 0;
+	for (char ch : text)
+	{
+		bool shift = ch >= 'A' && ch <= 'Z';
+		unsigned id = ch == '\n' ? 13u : (unsigned char)(shift ? ch + 32 : ch);
+		if (const char* p = (ch ? strchr(kShifted, ch) : nullptr)) { id = (unsigned char)kUnshifted[p - kShifted]; shift = true; }
+		const int vk = s_core_keyboard.HostKey(id);
+		if (!vk) continue;
+		s_probe_shift.store(shift);
+		s_probe_key.store(vk);
+		if (ProbeWaitPolls(5, 1000) == 0) break;
+		s_probe_key.store(0);
+		s_probe_shift.store(false);
+		ProbeWaitPolls(5, 1000);
+		typed++;
+	}
+	s_probe_on.store(false);
+	GamepadSetProbeState(nullptr);
+	return typed;
 }
 
 // -------------------------------------------------------------
@@ -5228,6 +5216,7 @@ static void ResetCoreFunctionPointers()
 	p_retro_set_input_poll = NULL;
 	p_retro_set_input_state = NULL;
 	p_retro_set_controller_port_device = NULL;
+	s_core_key_event = nullptr;
 	p_retro_reset = NULL;
 	p_retro_run = NULL;
 	p_retro_serialize_size = NULL;
@@ -5903,6 +5892,8 @@ static bool CoreLoad(const char* core_dll_path)
 	}
 
 	s_loaded_core_path = core_dll_path ? core_dll_path : "";
+	s_core_key_event = nullptr;
+	s_core_keyboard.Reset();
 	s_keypad_arrow_bridge = s_loaded_core_path.find("pc98") != std::string::npos ||
 	                        s_loaded_core_path.find("fmtowns") != std::string::npos;
 	InterlockedExchange(&g_core_reads_mouse, 0);

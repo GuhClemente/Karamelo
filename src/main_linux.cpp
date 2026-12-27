@@ -1097,6 +1097,7 @@ int main(int argc, char* argv[])
 
 		std::vector<const char*> pos;
 		bool input_probe = false;
+		std::string type_text;   // --type-text
 		int run_seconds = 0;   // --run-seconds N: keep the game running N s before shutdown
 		std::vector<std::string> opts_later;   // --opt-later key=value: set mid-game
 		bool want_screenshot = false;
@@ -1106,6 +1107,13 @@ int main(int argc, char* argv[])
 			if (strcasecmp(argv[i], "--input-probe") == 0)
 			{
 				input_probe = true;
+				continue;
+			}
+			if (strcasecmp(argv[i], "--type-text") == 0 && i + 1 < argc)
+			{
+				// Typed after --probe-delay seconds, one key at a time; "\\n" is Enter.
+				type_text = argv[++i];
+				for (size_t at; (at = type_text.find("\\n")) != std::string::npos; ) type_text.replace(at, 2, "\n");
 				continue;
 			}
 			if (strcasecmp(argv[i], "--probe-delay") == 0 && i + 1 < argc)
@@ -1240,6 +1248,17 @@ int main(int argc, char* argv[])
 			}
 			log("INPUT-PROBE %s", probe_result == PROBE_OK ? "ok - cada toque chegou so como deveria" :
 			                      probe_result == PROBE_LEAK ? "FALHOU" : "NAO TESTADO - o core nao leu a entrada durante os toques");
+		}
+
+		if (!type_text.empty() && produced_video)
+		{
+			OsdDisable();
+			Sleep(probe_delay_ms);
+			const int typed = CoreTypeForSelfTest(type_text);
+			log("TYPE-TEXT %d de %d teclas", typed, (int)type_text.size());
+			Sleep(1500);
+			if (want_screenshot)
+				log("screenshot: %s", CoreTakeScreenshot() ? "salvo em screenshots/" : "falhou");
 		}
 
 		DWORD shutdown_t0 = GetTickCount();
@@ -1434,6 +1453,7 @@ int main(int argc, char* argv[])
 		return 1;
 	}
 	ApplyWindowIcon(g_window);
+	InputRefreshHostKeyChars();
 
 	bool start_fullscreen = false;
 	const char* fs_env = getenv("KARAMELO_FULLSCREEN");
@@ -1598,6 +1618,10 @@ int main(int argc, char* argv[])
 			{
 				running = false;
 				break;
+			}
+			else if (event.type == SDL_EVENT_KEYMAP_CHANGED)
+			{
+				InputRefreshHostKeyChars();
 			}
 			else if ((event.type == SDL_EVENT_WINDOW_FOCUS_GAINED ||
 			          event.type == SDL_EVENT_WINDOW_FOCUS_LOST) &&

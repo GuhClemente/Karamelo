@@ -86,6 +86,7 @@ Jogos de arcade passam por uma troca automática e silenciosa de core: o app ten
   * `F6` / `F7`: Alternar Slot Anterior / Próximo (0 a 9).
   * `F9`: **Captura de Tela** em alta resolução salva na pasta `screenshots/`.
   * `Alt + Enter`: Alternar Modo Janela / Tela Cheia (*Fullscreen*).
+  * **MS-DOS:** o teclado é o teclado do jogo (letras, números, setas, `Esc`, `Ctrl`, `Alt`) e não faz papel de controle. Só os atalhos acima ficam com o Karamelo.
 * **Atalhos Rápidos no Controle (XInput / Xbox):**
   * `Select + R1 (RB)`: Salvar Estado Rápido.
   * `Select + L1 (LB)`: Carregar Estado Rápido.

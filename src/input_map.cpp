@@ -52,6 +52,8 @@ static SDL_Scancode VkToScancode(int vk)
 	case VK_OEM_5: return SDL_SCANCODE_BACKSLASH;
 	case VK_OEM_6: return SDL_SCANCODE_RIGHTBRACKET;
 	case VK_OEM_7: return SDL_SCANCODE_APOSTROPHE;
+	case 0xE2: return SDL_SCANCODE_NONUSBACKSLASH;   // VK_OEM_102
+	case 0xC1: return SDL_SCANCODE_INTERNATIONAL1;   // ABNT2 "/"
 	case VK_NUMPAD0: return SDL_SCANCODE_KP_0;
 	case VK_NUMPAD1: return SDL_SCANCODE_KP_1;
 	case VK_NUMPAD2: return SDL_SCANCODE_KP_2;
@@ -141,10 +143,36 @@ extern "C" SHORT GetAsyncKeyState(int vk)
 #include "input_map.h"
 #include "libretro.h"
 #include "gamepad_sdl.h"
+#include <atomic>
 #include <shared_mutex>
 #include <mutex>
 
 static std::shared_mutex s_bind_mtx;
+
+#ifdef _WIN32
+char InputHostKeyChar(int vk)
+{
+	// The layout of the window in use: the core thread keeps the one it was born with.
+	HWND fg = GetForegroundWindow();
+	const HKL layout = GetKeyboardLayout(fg ? GetWindowThreadProcessId(fg, NULL) : 0);
+	const UINT ch = MapVirtualKeyExW((UINT)vk, MAPVK_VK_TO_CHAR, layout) & 0x7FFFFFFF; // top bit: dead key
+	return ch < 128 ? (char)ch : 0;
+}
+#else
+static std::atomic<char> s_host_key_char[256];
+
+void InputRefreshHostKeyChars()
+{
+	for (int vk = 1; vk < 256; vk++)
+	{
+		const SDL_Scancode sc = VkToScancode(vk);
+		const SDL_Keycode key = sc == SDL_SCANCODE_UNKNOWN ? 0 : SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
+		s_host_key_char[vk].store(key < 128 ? (char)key : 0);
+	}
+}
+
+char InputHostKeyChar(int vk) { return vk > 0 && vk < 256 ? s_host_key_char[vk].load() : 0; }
+#endif
 
 namespace fs = std::filesystem;
 

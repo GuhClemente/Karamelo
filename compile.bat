@@ -103,6 +103,7 @@ cl.exe /nologo /MT /O2 /Oi /Ot /fp:fast /FS /W3 /WX /std:c++20 /EHsc /GR- /guard
     /DZSTD_DISABLE_ASM ^
     /Fobuild\ ^
     src\karamelo_math.cpp ^
+    src\core_keyboard.cpp ^
     src\input_map.cpp ^
     src\gamepad_sdl.cpp ^
     src\hw_render.cpp ^
