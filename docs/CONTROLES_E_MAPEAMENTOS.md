@@ -139,6 +139,7 @@ Ligue o controle segurando os botões indicados até os LEDs começarem a correr
 * **Turbo do próprio controle** (8BitDo M30: segure o botão e aperte a estrela): funciona normal. O **Home só abre o menu apertado sozinho**; junto com outro botão é ignorado. Ao usar o botão, o Karamelo avisa **"TURBO A: LIGADO"**; segurando firme depois de desligar, **"TURBO A: DESLIGADO"**. A combinação não chega ao PC, então o aviso vem do ritmo do botão (5 apertos em meio segundo ou mais).
 * **X não confirma** no menu (até a 0.985 confirmava, e num controle de 6 botões entrava em jogos sem querer).
 * Teclado: PgUp/PgDn = uma tela, Home/End = início/fim, letras = pula para a letra.
+* **Jogos de MS-DOS:** cada tecla do PC chega ao jogo como ela mesma, conforme o que está impresso nela (ABNT2 incluído). As teclas que nos outros sistemas fazem papel de botão (Z, X, A, S...) aqui são só letras; o remapeamento em Configurações > Controles vale para o controle. F2, F4 a F9, F11 e F12 continuam sendo do Karamelo.
 
 ---
 

@@ -35,6 +35,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     tests\test_x360_dump.cpp ^
     tests\test_port_catalog.cpp ^
     tests\test_input_mouse.cpp ^
+    tests\test_core_keyboard.cpp ^
     tests\test_menu_nav.cpp ^
     tests\test_cloud_live.cpp ^
     tests\test_voice_dsp.cpp ^
@@ -49,6 +50,7 @@ cl.exe /nologo /O2 /Oi /Ot /fp:fast /W3 /WX /std:c++20 /EHsc ^
     src\x360_dump.cpp ^
     src\port_catalog.cpp ^
     src\json_mini.cpp ^
+    src\core_keyboard.cpp ^
     src\input_map.cpp ^
     src\gamepad_sdl.cpp ^
     src\charrom.cpp ^

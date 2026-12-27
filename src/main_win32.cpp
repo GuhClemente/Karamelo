@@ -1837,6 +1837,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		// for a load that had worked.
 		std::vector<const char*> pos;
 		bool input_probe = false;
+		std::string type_text;   // --type-text
 		int run_seconds = 0;   // --run-seconds N: keep the game running N s before shutdown
 		double min_fps = 0.0;  // --min-fps F: fail if sustained FPS during run_seconds is below F
 		long max_underruns = -1; // --max-underruns N: fail if audio underruns during run_seconds exceed N
@@ -1848,6 +1849,13 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			if (_stricmp(__argv[i], "--input-probe") == 0)
 			{
 				input_probe = true;
+				continue;
+			}
+			if (_stricmp(__argv[i], "--type-text") == 0 && i + 1 < __argc)
+			{
+				// Typed after --probe-delay seconds, one key at a time; "\\n" is Enter.
+				type_text = __argv[++i];
+				for (size_t at; (at = type_text.find("\\n")) != std::string::npos; ) type_text.replace(at, 2, "\n");
 				continue;
 			}
 			if (_stricmp(__argv[i], "--probe-delay") == 0 && i + 1 < __argc)
@@ -2022,6 +2030,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 			}
 			log("INPUT-PROBE %s", probe_result == PROBE_OK ? "ok - cada toque chegou so como deveria" :
 			                      probe_result == PROBE_LEAK ? "FALHOU" : "NAO TESTADO - o core nao leu a entrada durante os toques");
+		}
+
+		if (!type_text.empty() && produced_video)
+		{
+			OsdDisable();
+			Sleep(probe_delay_ms);
+			const int typed = CoreTypeForSelfTest(type_text);
+			log("TYPE-TEXT %d de %d teclas", typed, (int)type_text.size());
+			Sleep(1500);
+			if (want_screenshot)
+				log("screenshot: %s", CoreTakeScreenshot() ? "salvo em screenshots/" : "falhou");
 		}
 
 		DWORD shutdown_t0 = GetTickCount();

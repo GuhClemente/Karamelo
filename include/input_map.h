@@ -182,6 +182,12 @@ bool InputSixPadDelete(const char* device_key);
 // the Sega standard table. Returns false, changing nothing, for any other system.
 bool InputBindApplySixButtonLayout(const char* system_name, const char* const labels[16], const SixPadMap* pad = nullptr);
 int InputBindGetGlobalKey(int bind);
+// What a key types on the player's keyboard layout, without Shift; 0 = not known.
+char InputHostKeyChar(int vk);
+#ifndef _WIN32
+// Main thread, at startup and when the layout changes: SDL only answers there.
+void InputRefreshHostKeyChars();
+#endif
 int InputBindGetGlobalPad(int bind);
 
 // Mouse buttons (bit 0 = left, bit 1 = right) the pad and the keyboard stand in

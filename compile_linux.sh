@@ -67,6 +67,7 @@ done
 echo "[3/4] Compilando fontes C++ do Karamelo..."
 KARAMELO_SRCS=(
     src/karamelo_math.cpp
+    src/core_keyboard.cpp
     src/input_map.cpp
     src/gamepad_sdl.cpp
     src/hw_render.cpp
@@ -133,6 +134,7 @@ g++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     tests/test_updater.cpp \
     tests/test_crash_reporter.cpp \
     tests/test_port_catalog.cpp \
+    tests/test_core_keyboard.cpp \
     tests/test_input_mouse.cpp \
     tests/test_menu_nav.cpp \
     tests/test_cloud_live.cpp \
@@ -146,6 +148,7 @@ g++ -std=c++20 -O2 $COMMON_DEFS $COMMON_INCLUDES \
     build/linux_obj/updater.o \
     build/linux_obj/crash_reporter.o \
     build/linux_obj/telemetry.o \
+    build/linux_obj/core_keyboard.o \
     build/linux_obj/input_map.o \
     build/linux_obj/gamepad_sdl.o \
     build/linux_obj/port_catalog.o \
