@@ -368,6 +368,109 @@ static bool WriteDiskAndCdList(const fs::path& list, std::vector<fs::path> disks
 	return !f.fail();
 }
 
+// ---------------------------------------------------------------------------
+// Rayman installed on a hard disk
+// ---------------------------------------------------------------------------
+
+// The installer stores a sum of the PC's BIOS in RAYMAN.CFG. Started from C: on any other
+// machine the game shows "Limited version / Install Rayman with CDROM" over every level.
+// Started from its CD, the way its own minimal install does, it does not look: so the
+// batch files of the disk start that one, with the saves where they were, on C:.
+static const char RAYMAN_BAT[] =
+	"@echo off\r\nif not exist d:\\rayman\\rayman.exe goto c\r\n"
+	"d:\r\ncd \\rayman\r\nrayman.exe save=c:\\rayman\r\nc:\r\ngoto end\r\n"
+	":c\r\nc:\r\ncd \\rayman\r\nrayman.exe\r\n:end\r\n";
+
+// The first partition of a disk image, when it is FAT16. Reads what it needs, in place.
+struct Fat16
+{
+	struct Entry { uint64_t at = 0; uint32_t cluster = 0, size = 0; bool dir = false; };
+	std::fstream f;
+	uint64_t fat = 0, root = 0, data = 0;
+	uint32_t root_bytes = 0, cluster_bytes = 0, clusters = 0;
+
+	static uint32_t Le(const uint8_t* b, int n) { uint32_t v = 0; while (n--) v = v << 8 | b[n]; return v; }
+	bool Read(uint64_t at, void* p, size_t n) { f.clear(); f.seekg((std::streamoff)at); return (bool)f.read((char*)p, (std::streamsize)n); }
+	bool Write(uint64_t at, const void* p, size_t n) { f.clear(); f.seekp((std::streamoff)at); return (bool)f.write((const char*)p, (std::streamsize)n); }
+	bool Valid(uint32_t c) const { return c >= 2 && c < clusters + 2; }
+	uint64_t At(uint32_t c) const { return data + (uint64_t)(c - 2) * cluster_bytes; }
+
+	bool Open(const fs::path& path, bool write)
+	{
+		f.open(path, std::ios::binary | std::ios::in | (write ? std::ios::out : std::ios::openmode{}));
+		uint8_t b[512];
+		if (!f || !Read(0, b, 512) || b[510] != 0x55 || b[511] != 0xAA) return false;
+		const uint64_t start = (uint64_t)Le(b + 454, 4) * 512;
+		if (!start || !Read(start, b, 512) || Le(b + 11, 2) != 512) return false;
+		const uint32_t spc = b[13], reserved = Le(b + 14, 2), fats = b[16], entries = Le(b + 17, 2), per_fat = Le(b + 22, 2);
+		const uint32_t total = Le(b + 19, 2) ? Le(b + 19, 2) : Le(b + 32, 4);
+		const uint64_t before = reserved + (uint64_t)fats * per_fat + (entries * 32 + 511) / 512;
+		if (!spc || spc > 64 || !reserved || !fats || fats > 2 || !entries || !per_fat || total <= before) return false;
+		root_bytes = entries * 32;
+		cluster_bytes = spc * 512;
+		clusters = (uint32_t)((total - before) / spc);
+		fat = start + (uint64_t)reserved * 512;
+		root = fat + (uint64_t)fats * per_fat * 512;
+		data = start + before * 512;
+		return clusters >= 4085 && clusters < 65525 && (clusters + 2) * 2 <= per_fat * 512;
+	}
+
+	// name is as on the disk: eight letters and three, padded. dir 0 is the root.
+	bool Find(uint32_t dir, const char* name, Entry& out)
+	{
+		std::vector<uint8_t> d(dir ? cluster_bytes : root_bytes);
+		for (int links = 0; links < 256; links++)
+		{
+			const uint64_t at = dir ? At(dir) : root;
+			if ((dir && !Valid(dir)) || !Read(at, d.data(), d.size())) return false;
+			for (size_t i = 0; i + 32 <= d.size(); i += 32)
+			{
+				if (!d[i]) return false;
+				if (d[i] == 0xE5 || (d[i + 11] & 8) || memcmp(&d[i], name, 11)) continue;
+				out = { at + i, Le(&d[i + 26], 2), Le(&d[i + 28], 4), (d[i + 11] & 16) != 0 };
+				return Valid(out.cluster);
+			}
+			uint8_t next[2];
+			if (!dir || !Read(fat + dir * 2ull, next, 2)) return false;
+			dir = Le(next, 2);
+		}
+		return false;
+	}
+
+	// What the file holds becomes text, that has to fit its first cluster.
+	bool Replace(const Entry& e, const char* text, uint32_t n)
+	{
+		const uint8_t size[4] = { (uint8_t)n, (uint8_t)(n >> 8), 0, 0 };
+		return n <= cluster_bytes && Write(At(e.cluster), text, n) && Write(e.at + 28, size, 4);
+	}
+};
+
+// True for a disk with Rayman installed; with fix, one that starts the CD's from now on.
+// Doing it again changes nothing.
+static bool RaymanDisk(const fs::path& disk, bool fix)
+{
+	Fat16 d;
+	Fat16::Entry dir, e;
+	if (!d.Open(disk, fix) || !d.Find(0, "RAYMAN     ", dir) || !dir.dir ||
+	    !d.Find(dir.cluster, "RAYMAN  EXE", e) || !d.Find(dir.cluster, "RAYMAN  CFG", e)) return false;
+	if (!fix) return true;
+
+	const uint32_t n = sizeof(RAYMAN_BAT) - 1;
+	bool ok = true;
+	if (d.Find(dir.cluster, "RUNGAME BAT", e)) ok = d.Replace(e, RAYMAN_BAT, n) && ok;
+	if (d.Find(0, "RAYMAN  BAT", e)) ok = d.Replace(e, RAYMAN_BAT, n) && ok;
+	// What DOSBox offers first. Only when it is there to start this game.
+	if (d.Find(0, "AUTOEXECBAT", e))
+	{
+		std::string text(std::min(e.size, d.cluster_bytes), 0);
+		ok = d.Read(d.At(e.cluster), text.data(), text.size()) && ok;
+		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return (char)tolower(c); });
+		if (text.find("rayman") != std::string::npos) ok = d.Replace(e, RAYMAN_BAT, n) && ok;
+	}
+	d.f.close();
+	return ok && !d.f.fail();
+}
+
 DosContent DosPrepareContent(const std::string& path, const std::string& cache_root, std::string& out_path,
                              const std::function<void()>& on_work, const std::function<bool()>& cancelled)
 {
@@ -416,7 +519,14 @@ DosContent DosPrepareContent(const std::string& path, const std::string& cache_r
 	{
 		std::ifstream f(note, std::ios::binary);
 		const std::string had((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-		if (had == mark + e && fs::exists(dir / (stem + e), ec)) { out_path = (dir / (stem + e)).string(); return DosContent::Prepared; }
+		if (had != mark + e || !fs::exists(dir / (stem + e), ec)) continue;
+		out_path = (dir / (stem + e)).string();
+		// Copies made before Rayman was taken care of. Only disks in x are ours to change.
+		std::ifstream list(dir / (stem + e), std::ios::binary);
+		std::string disk;
+		if (std::string(e) == ".m3u8" && std::getline(list, disk) && std::getline(list, disk) && disk.rfind("x", 0) == 0 && fs::path(disk).is_relative())
+			RaymanDisk(dir / disk, true);
+		return DosContent::Prepared;
 	}
 
 	if (on_work) on_work();
@@ -440,7 +550,13 @@ DosContent DosPrepareContent(const std::string& path, const std::string& cache_r
 			ok = ChdWriteUncompressed(cds[i].string(), to.string(), cancelled);
 			cds[i] = to;
 		}
-		ok = ok && WriteDiskAndCdList(dir / (stem + made), { full }, cds, false);
+		fs::path disk = full;
+		if (ok && RaymanDisk(full, false)) // the player's own file stays as it is
+		{
+			disk = dir / full.filename();
+			ok = fs::copy_file(full, disk, ec) && RaymanDisk(disk, true);
+		}
+		ok = ok && WriteDiskAndCdList(dir / (stem + made), { disk }, cds, false);
 	}
 	else if (ArchiveExtractAll(path, work.string()))
 	{
@@ -467,6 +583,7 @@ DosContent DosPrepareContent(const std::string& path, const std::string& cache_r
 				ok = !ec && ChdWriteUncompressed(from, cds[i].string(), cancelled);
 				fs::remove(from, ec);
 			}
+			for (const fs::path& d : disks) RaymanDisk(d, true);
 			ok = ok && WriteDiskAndCdList(dir / (stem + made), disks, cds, true);
 		}
 		else if (!ec)

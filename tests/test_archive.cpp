@@ -583,6 +583,86 @@ static unsigned PlainCrc(const std::string& s)
 	return ~c;
 }
 
+// A partitioned FAT16 disk with Rayman installed, one sector per cluster. The game's
+// directory takes two clusters, so the second one is only found through the FAT.
+static std::string RaymanDiskImage(const std::string& autoexec)
+{
+	const unsigned start = 63, per_fat = 17, root = start + 1 + per_fat, data = root + 32, clusters = 4200;
+	std::string d((size_t)(data + clusters) * 512, 0);
+	auto put = [&](size_t at, unsigned v, int n) { for (int i = 0; i < n; i++) d[at + i] = (char)(v >> (i * 8)); };
+	auto at = [&](unsigned c) { return (size_t)(data + c - 2) * 512; };
+	auto entry = [&](size_t pos, const char* name, int attr, unsigned c, size_t size) {
+		memcpy(&d[pos], name, 11);
+		d[pos + 11] = (char)attr;
+		put(pos + 26, c, 2);
+		put(pos + 28, (unsigned)size, 4);
+		put((size_t)(start + 1) * 512 + c * 2, 0xFFFF, 2);
+	};
+	auto file = [&](size_t pos, const char* name, unsigned c, const std::string& text) { entry(pos, name, 32, c, text.size()); d.replace(at(c), text.size(), text); };
+	put(454, start, 4);
+	put(510, 0xAA55, 2);
+	const size_t b = (size_t)start * 512;
+	put(b + 11, 512, 2); put(b + 13, 1, 1); put(b + 14, 1, 2); put(b + 16, 1, 1); put(b + 17, 512, 2);
+	put(b + 19, 1 + per_fat + 32 + clusters, 2); put(b + 22, per_fat, 2);
+	const size_t r = (size_t)root * 512;
+	file(r, "AUTOEXECBAT", 2, autoexec);
+	file(r + 32, "RAYMAN  BAT", 3, "rayman.exe save=C:\\RAYMAN\r\n");
+	entry(r + 64, "RAYMAN     ", 16, 4, 0);
+	for (int i = 0; i < 16; i++) memcpy(&d[at(4) + i * 32], "\xE5" "PAGADO  XXX", 11);
+	put((size_t)(start + 1) * 512 + 4 * 2, 5, 2);
+	file(at(5), "RAYMAN  EXE", 6, "MZ");
+	file(at(5) + 32, "RAYMAN  CFG", 7, "cfg");
+	file(at(5) + 64, "RUNGAME BAT", 8, "@echo off\r\nRAYMAN.EXE");
+	return d;
+}
+
+static size_t CountOf(const std::string& s, const char* what)
+{
+	size_t n = 0;
+	for (size_t at = s.find(what); at != std::string::npos; at = s.find(what, at + 1)) n++;
+	return n;
+}
+
+TEST_CASE(DosRaymanStartsFromItsCd)
+{
+	namespace fs = std::filesystem;
+	std::error_code ec;
+	const fs::path root = fs::temp_directory_path() / "karamelo_test_rayman";
+	fs::remove_all(root, ec);
+	fs::create_directories(root / "jogo", ec);
+	const std::string cache = (root / "cache").string();
+	const char* const from_cd = "rayman.exe save=c:\\rayman\r\n";
+	const std::string original = RaymanDiskImage("SET X=1\r\ncd RAYMAN\r\nRUNGAME.BAT\r\n");
+	const fs::path disk = root / "jogo" / "Rayman.vhd";
+	std::ofstream(disk, std::ios::binary) << original;
+	std::ofstream(root / "jogo" / "Rayman.iso", std::ios::binary) << "cd";
+
+	// Loose files: the copy is changed, the player's disk is not.
+	std::string out;
+	ASSERT_TRUE(DosPrepareContent(disk.string(), cache, out) == DosContent::Prepared);
+	std::string made = ReadAll(fs::path(out).parent_path() / "Rayman.vhd");
+	ASSERT_EQ(made.size(), original.size());
+	ASSERT_EQ(CountOf(made, from_cd), (size_t)3);
+	ASSERT_TRUE(ReadAll(disk) == original);
+	ASSERT_TRUE(ReadAll(out).find((fs::path(out).parent_path() / "Rayman.vhd").string() + "\n") != std::string::npos);
+
+	// In an archive, with an AUTOEXEC.BAT that is not about this game: that one stays.
+	std::ofstream(disk, std::ios::binary | std::ios::trunc) << RaymanDiskImage("echo menu\r\n");
+	const std::string zip = (root / "Rayman.7z").string(); // a .zip inside: 7z reads what it finds
+	ASSERT_TRUE(DosWriteZip((root / "jogo").string(), zip));
+	ASSERT_TRUE(DosPrepareContent(zip, cache, out) == DosContent::Prepared);
+	const fs::path inside = fs::path(out).parent_path() / "x" / "Rayman.vhd";
+	made = ReadAll(inside);
+	ASSERT_EQ(CountOf(made, from_cd), (size_t)2);
+	ASSERT_EQ(CountOf(made, "echo menu"), (size_t)1);
+
+	// A copy left by an older version is fixed when it is opened again.
+	std::ofstream(inside, std::ios::binary | std::ios::trunc) << original;
+	ASSERT_TRUE(DosPrepareContent(zip, cache, out) == DosContent::Prepared);
+	ASSERT_EQ(CountOf(ReadAll(inside), from_cd), (size_t)3);
+	fs::remove_all(root, ec);
+}
+
 TEST_CASE(DosContentIsMadeReadableForDosbox)
 {
 	namespace fs = std::filesystem;
