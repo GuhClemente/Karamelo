@@ -6,7 +6,7 @@
 > ROM, e o sintoma foi um core que simplesmente nao abria nada.
 
 
-Este guia detalha **todos os arquivos de BIOS, firmwares, chaves criptográficas e assets de sistema** necessários ou recomendados para os **38 sistemas emulados nativamente** no **Karamelo**.
+Este guia detalha **todos os arquivos de BIOS, firmwares, chaves criptográficas e assets de sistema** necessários ou recomendados para os **39 sistemas emulados nativamente** no **Karamelo**.
 
 ---
 
@@ -44,7 +44,7 @@ dos aparelhos que você possui, é com você.
 
 ---
 
-## 📋 Tabela Mestra dos 38 Sistemas
+## 📋 Tabela Mestra dos 39 Sistemas
 
 ### 1. Sistemas com BIOS Obrigatória (Bloqueantes)
 
@@ -103,6 +103,7 @@ Estes sistemas funcionam **imediatamente**, basta selecionar a ROM ou jogo:
 12. **PC-DOS** — *DOSBox Pure (Kernel DOS e BIOS de PC x86 integrados com montagem ZIP)*
 13. **Sinclair ZX Spectrum** — *Fuse (ROMs 48K/128K embutidas)*
 14. **Arcade (Capcom CPS1, CPS2, CPS3, etc.)** — *FinalBurn Neo (cada jogo traz suas ROMs no próprio .zip)*
+15. **Solarus** — *Solarus 2.1.4 (jogos `.solarus`)*
 
 ---
 

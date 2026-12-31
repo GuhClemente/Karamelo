@@ -23,14 +23,15 @@
    - Confirmar: BOTAO A
    - Voltar: BOTAO B
 
-4. SISTEMAS NATIVOS DISPONIVEIS (38 Sistemas / 43 Motores):
+4. SISTEMAS NATIVOS DISPONIVEIS (39 Sistemas / 44 Motores):
    - Nintendo: NES, SNES, N64, Game Boy, GBA, NDS, 3DS, GameCube
    - Sega: Master System, Genesis/Mega Drive, Mega CD, 32X, Saturn, Dreamcast
    - Sony: PlayStation 1, PlayStation 2, PSP
    - SNK / Arcade: Neo Geo AES/MVS, Neo Geo CD, Neo Geo Pocket, MAME
    - Atari: 2600, 5200, 7800, Jaguar, Lynx
    - Computadores / Outros: DOSBox Pure, Amiga, C64, MSX, ZX Spectrum, FM Towns, PC-98,
-     PC Engine / TG-16, PC-FX, 3DO, ColecoVision, WonderSwan, TecToy Zeebo.
+     PC Engine / TG-16, PC-FX, 3DO, ColecoVision, WonderSwan, TecToy Zeebo,
+     Solarus.
 
 5. CATEGORIA "PORTS & RECOMP" (120 Ports Nativos de PC):
    - Inclui OutRun (CannonBall DX), Zelda Ship of Harkinian (OoT),

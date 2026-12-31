@@ -71,9 +71,9 @@ Leia de lá. Valores em 09/09/2026:
 
 | macro | valor | como publicar |
 |---|---|---|
-| `APP_SYSTEM_COUNT` | 38 | "38 sistemas" |
-| `APP_CORE_ENGINES` | 43 | "43 motores de emulação" — detalhamento em [MOTORES.md](MOTORES.md) |
-| `APP_CORE_FILES` | 44 | **não publique** — é contagem de arquivos, não de emuladores |
+| `APP_SYSTEM_COUNT` | 39 | "39 sistemas" (38 até a 0.992 sair) |
+| `APP_CORE_ENGINES` | 44 | "44 motores de emulação" (43 até a 0.992 sair) — detalhamento em [MOTORES.md](MOTORES.md) |
+| `APP_CORE_FILES` | 45 | **não publique** — é contagem de arquivos, não de emuladores |
 | `APP_VERSION` | 0.992 | prefira ler do `version.json` (seção 3) |
 
 **Publique sempre `APP_CORE_ENGINES`, nunca `APP_CORE_FILES`.** Os dois diferem
@@ -3251,13 +3251,17 @@ Atualize **todas** as páginas e tabelas do site que listam contagens, pastas de
 
 ---
 
-## 85. Versão 0.992 — Zeebo com imagem e som corrigidos; saves e netplay de jogos em outro disco
+## 85. Versão 0.992 — Solarus, Zeebo e PSP melhores; saves e netplay de jogos em outro disco
 
-**Estado**: preparada no código em 25/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.992`).
-Contagens: **38 sistemas, 43 motores; 120 ports — 120 Windows 🪟, 77 Linux 🐧, 54 macOS 🍎** (era 119, com 76 no Linux).
+**Estado**: preparada no código em 25/12/2026, com Solarus e PSP incluídos em 31/12/2026 (**deploy pendente** — não anuncie como publicada antes de o `version.json` do site dizer `0.992`).
+Contagens: **39 sistemas, 44 motores; 120 ports — 120 Windows 🪟, 77 Linux 🐧, 54 macOS 🍎** (era 119, com 76 no Linux).
 
 Novidades para o jogador:
 
+- **Novo sistema: Solarus.** Aventuras feitas por fãs, como o *The Legend of Zelda: Mystery of Solarus DX*, direto no menu. Ficha completa na seção 86.
+- **PSP: a cena inicial de Jeanne d'Arc não é mais pulada.** O Karamelo imitava a demora de leitura do disco, e o jogo tentava abrir o vídeo antes de ele ser lido. Agora usa a leitura padrão do PPSSPP, em todos os jogos de PSP.
+- **PSP: motor atualizado para o PPSSPP 2.0.2.** Windows e Linux. No macOS, só depois que o core de lá for trocado.
+- **Solarus e o motor novo do PSP vêm no pacote completo.** A atualização de dentro do Karamelo troca só o programa, não os arquivos de `cores/`. Diga ao jogador para baixar o pacote completo no site se quiser os dois. A correção da cena de Jeanne d'Arc está no programa e chega a todos.
 - **Zeebo: som sem falha nas trocas de cena.** Em jogos como *Zenonia*, o som sumia por cerca de meio segundo e a imagem ficava lenta ao entrar e sair de uma casa. Pode restar um corte bem curto enquanto o jogo carrega.
 - **Zeebo: Quake e Tekken 2 com a imagem certa.** O Quake saía espremido na metade esquerda da tela e o lutador do Tekken 2 sumia durante a luta. Vale também ao abrir os dois pelo **Z-Wheel**: o Karamelo reabre o jogo sozinho e volta ao Z-Wheel quando ele termina. Os dois usam o rasterizador em software; os outros jogos seguem na GPU.
 - **Jogos em outro disco: cada sistema com os seus saves.** Vale para quem liga uma pasta de outro HD dentro de `roms/<Sistema>/` (atalho de pasta, junção ou link simbólico). Os saves iam para uma pasta com o nome do link, a mesma para todos os sistemas, e jogos de mesmo nome em consoles diferentes dividiam o save. Agora vão para `saves/<Sistema>/`. Ao abrir um jogo, o Karamelo copia os saves antigos dele para o lugar certo, sem apagar os originais.
@@ -3267,6 +3271,8 @@ Novidades para o jogador:
 - **Netplay: o convidado é reconhecido mesmo com o jogo em outro disco.** Antes aparecia "VOCÊ NÃO TEM O JOGO" para quem guardava os jogos numa pasta ligada.
 - **MS-DOS: mais jogos abrem.** Jogos em `.7z`, `.rar` e CD comprimido (`.chd`) não abriam no DOSBox Pure. Agora o Karamelo prepara uma cópia na primeira vez (aparece um aviso na tela) e abre direto nas seguintes. Jogos com disco rígido e CD usam os dois ao mesmo tempo, em C: e D:.
 - **MS-DOS: o teclado do PC funciona nos jogos.** As letras digitadas não chegavam ao jogo: só algumas teclas faziam algo, como se fossem botões do controle. Agora dá para digitar nome, senha e comandos, com o teclado brasileiro (ABNT2) também. O controle continua funcionando como antes. F2, F4 a F9, F11 e F12 continuam sendo atalhos do Karamelo.
+- **MS-DOS: Rayman abre sem o aviso "Limited Version".**
+- **Lista de jogos: arquivos de patch não aparecem mais.** `.xdelta`, `.ips`, `.bps`, `.ups`, `.ppf` e `.vcdiff` ficavam na lista como se fossem jogos. Eles continuam na pasta, só somem do menu.
 - **Karamelo Studio (Web Admin): jogos em pastas e em outro disco.** A aba de jogos agora abre pastas, inclusive as ligadas a outro HD, e joga direto de lá. Antes, a pasta aparecia como um jogo de 0 B.
 - **Karamelo Studio: "Confiar neste aparelho".** Na tela do PIN, o jogador pode marcar a opção e escolher 1, 7, 30 ou 90 dias, contados do último uso. O aparelho entra sem PIN, mesmo depois de reiniciar o Karamelo. Para apagar ou substituir jogos, o PIN continua sendo pedido. A lista de aparelhos fica em Configurações > Web Admin > Aparelhos Confiáveis, onde dá para remover um ou todos. É para uso em casa: a conexão com o painel não é criptografada, então não recomende em Wi-Fi público.
 - **Karamelo Studio: envio de jogos grandes.** Acabou o limite de 64 MB; o envio grava direto no disco, com progresso real, avisa quando um arquivo é recusado e por quê, e pergunta antes de substituir um jogo de mesmo nome. Se a conexão cair, não sobra arquivo pela metade.
@@ -3275,15 +3281,15 @@ Novidades para o jogador:
 - **Alien Trilogy: Enhanced Version** em Ports & Recomp (🪟), descrito na seção 84.
 - **Moto Racer (OpenMotoRacer)** em Ports & Recomp > PC (catálogo `v27`) — [ItsDanik/OpenMotoRacer](https://github.com/ItsDanik/OpenMotoRacer) (GPL-3.0) — 🪟🐧. O Moto Racer de PC (Delphine, 1997) reescrito em C: todas as pistas e motos, treino, corrida e campeonato, música e vozes. O jogador usa a própria cópia do jogo (GOG ou CD de 1997), na pasta `ports/OpenMotoRacer/Moto Racer/`. Sem corrida em rede. No Linux, precisa da SDL2 instalada.
 
-Texto para o campo `notes` do `version.json` (os scripts de empacotamento mantêm o texto da versão anterior, então troque antes do deploy):
+Texto curto para o site (o campo `notes` do `version.json` é montado no deploy com os títulos em negrito da lista acima):
 
-> TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. MS-DOS: jogos em .7z, .rar e CD comprimido agora abrem. O teclado do PC também passa a funcionar nos jogos de DOS. Painel web: jogos em pastas e em outro disco, envio de jogos grandes e opção de confiar no aparelho. Novos ports: Alien Trilogy: Enhanced Version (Windows) e Moto Racer (Windows e Linux; precisa do jogo original).
+> Novo sistema: Solarus. PSP: a cena inicial de Jeanne d'Arc não é mais pulada e o motor foi atualizado para o PPSSPP 2.0.2. TecToy Zeebo: som sem falha nas trocas de cena; Quake e Tekken 2 com a imagem correta, também pelo Z-Wheel. Jogos em outro disco: saves separados por sistema e netplay corrigido. Jogos zipados: o save não some mais. MS-DOS: jogos em .7z, .rar e CD comprimido agora abrem. O teclado do PC também passa a funcionar nos jogos de DOS. Painel web: jogos em pastas e em outro disco, envio de jogos grandes e opção de confiar no aparelho. Novos ports: Alien Trilogy: Enhanced Version (Windows) e Moto Racer (Windows e Linux; precisa do jogo original).
 
 ---
 
-## 86. Próxima versão (depois da 0.992) — Solarus (39º Sistema / 44º Motor)
+## 86. Solarus (39º Sistema / 44º Motor) — sai na 0.992
 
-**Estado**: em desenvolvimento, iniciado em 27/12/2026. **Não publique nada desta seção** antes de o `version.json` do site trazer uma versão posterior à 0.992. Até lá valem **38 sistemas e 43 motores**.
+**Estado**: pronto no código, sai junto com a 0.992. **Não publique nada desta seção** antes de o `version.json` do site dizer `0.992`. Até lá valem **38 sistemas e 43 motores**.
 Contagens quando sair: **39 sistemas, 44 motores** (45 arquivos de core). Os ports não mudam.
 
 - **Solarus (novo sistema)**: jogos de aventura feitos por fãs no motor livre [Solarus](https://www.solarus-games.org), como o *The Legend of Zelda: Mystery of Solarus DX*. Abrem direto pelo menu do Karamelo, como qualquer console, sem o programa do Solarus.
