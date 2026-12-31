@@ -3313,3 +3313,23 @@ Contagens quando sair: **39 sistemas, 44 motores** (45 arquivos de core). Os por
 Texto sugerido para o site:
 
 > **Solarus** — aventuras feitas por fãs, direto no menu. Coloque o arquivo `.solarus` em `roms/Solarus/` e jogue com o seu controle, com filtros CRT e tela larga opcional.
+
+---
+
+## 87. O que mudar no site quando a 0.992 sair
+
+**Só publique depois** de o `version.json` do site dizer `0.992`.
+
+1. Contagens: **39 sistemas** e **44 motores** em todas as páginas (eram 38 e 43). Os ports são 120: 120 Windows, 77 Linux, 54 macOS.
+2. Lista de sistemas: incluir o **Solarus**, com a ficha da seção 86 e crédito ao Solarus Team.
+3. Página do PSP: motor **PPSSPP 2.0.2** no Windows e no Linux. Não prometa o mesmo no macOS.
+4. Novidades da versão: usar os itens da seção 85.
+5. Botão de download: destacar o **pacote completo** para quem já tem o Karamelo e quer o Solarus ou o PSP novo.
+
+Texto pronto para a chamada da versão:
+
+> **Karamelo 0.992: chegou o Solarus!** Aventuras feitas por fãs direto no menu, sem instalar mais nada. No PSP, o motor agora é o PPSSPP 2.0.2 e a cena inicial de Jeanne d'Arc toca como deveria. O teclado do PC funciona nos jogos de MS-DOS, o TecToy Zeebo ganhou som e imagem corrigidos e os arquivos de patch saíram da lista de jogos.
+
+Texto pronto para quem já usa o Karamelo:
+
+> **Já tem o Karamelo?** A atualização automática traz as correções do programa. Para receber também o Solarus e o motor novo do PSP, baixe o pacote completo e copie a pasta `cores` dele por cima da sua. Seus jogos e saves não são apagados.

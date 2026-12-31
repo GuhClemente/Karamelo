@@ -73,6 +73,21 @@ algo que o frontend conserte de fora.
 
 ## Menor
 
+### A atualização automática não traz motores novos (visto em 31/12/2026)
+
+O atualizador baixa só o executável. `force_full_package` é lido do
+`version.json` em `src/updater.cpp`, mas nada no programa usa o valor. Quem
+atualiza por dentro do Karamelo não recebe core novo (Solarus) nem core trocado
+(PPSSPP 2.0.2); precisa do pacote completo.
+
+### PSP: não voltar ao "Simulate UMD delays"
+
+`ppsspp_io_timing_method` fica em `Fast`, o padrão do PPSSPP. Com "Simulate UMD
+delays", o Jeanne d'Arc original, sem tradução, pulava a primeira cena: o log
+mostrava `error : sceMpegQueryStreamOffset()`. Medido no core de 31/10/2026.
+No core atual (`v2.0.2-133-g4f87cb7a`), testado com `Fast`, a cena toca.
+
+
 **`ATARIOSB.ROM` tem MD5 de outra revisão** do OS-B. Tamanho certo (10 KB), e o
 Atari 5200 tem as outras quatro ROMs corretas. Provavelmente funciona; só não é
 a revisão que o guia registrou. Confira com `tools/check_bios.ps1`.
