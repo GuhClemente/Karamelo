@@ -162,7 +162,8 @@ inline bool IsIgnoredNonGameExtension(const std::string& lower_fn, bool allow_do
     ".url", ".json", ".xml", ".htm", ".html", ".css", ".js", ".csv", ".tsv", ".yaml", ".yml",
     ".sh", ".cmd", ".ps1", ".vbs", ".py",
     ".ini", ".cfg", ".conf", ".bak", ".tmp", ".old", ".sub", ".srt",
-    ".sfv", ".md5", ".sha1", ".sha256", ".sha512", ".torrent", ".part", ".crdownload"
+    ".sfv", ".md5", ".sha1", ".sha256", ".sha512", ".torrent", ".part", ".crdownload",
+    ".xdelta", ".xdelta3", ".vcdiff", ".ips", ".bps", ".ups", ".ppf"  // ROM patches
   };
 
   for (const char* ext : kIgnoredExts) {

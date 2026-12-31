@@ -316,6 +316,9 @@ TEST_CASE(DosSystemAllowsExecutablesWhileConsolesIgnoreThem)
 	ASSERT_TRUE(IsIgnoredNonGameExtension("play.bat", false));
 	ASSERT_TRUE(IsIgnoredNonGameExtension("readme.txt", true));
 	ASSERT_TRUE(IsIgnoredNonGameExtension("movie.mov", true));
+	for (const char* patch : { "game.xdelta", "game.xdelta3", "game.vcdiff", "game.ips", "game.bps", "game.ups", "game.ppf" })
+		ASSERT_TRUE(IsIgnoredNonGameExtension(patch, false));
+	ASSERT_FALSE(IsIgnoredNonGameExtension("game (xdelta).iso", false));
 
 	// Both IsValidRomEntry (menu hide-empty + Web Studio) and IsIgnoredNonGameExtension
 	// (menu browse) must agree on DOS executables vs console folders.
