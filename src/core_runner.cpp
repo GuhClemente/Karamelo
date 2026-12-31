@@ -2640,7 +2640,10 @@ static bool CB_Environment(unsigned cmd, void* data)
 			// PPSSPP core options
 			else if (strcmp(var->key, "ppsspp_fast_memory") == 0) var->value = "disabled";
 			else if (strcmp(var->key, "ppsspp_ignore_bad_memory_access") == 0) var->value = "enabled";
-			else if (strcmp(var->key, "ppsspp_io_timing_method") == 0) var->value = "Simulate UMD delays";
+			// "Fast" is PPSSPP's own default. With "Simulate UMD delays" the first cutscene
+			// of Jeanne d'Arc was read too late: sceMpegQueryStreamOffset failed on the empty
+			// buffer and the game skipped the movie.
+			else if (strcmp(var->key, "ppsspp_io_timing_method") == 0) var->value = "Fast";
 			else if (strcmp(var->key, "ppsspp_skip_buffer_effects") == 0) var->value = "disabled";
 			else if (strcmp(var->key, "ppsspp_skip_gpu_readbacks") == 0) var->value = "disabled";
 			else if (strcmp(var->key, "ppsspp_backend") == 0)
